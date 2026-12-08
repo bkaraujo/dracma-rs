@@ -1,0 +1,43 @@
+# PostgreSQL and application of the real run (application.yaml). The tests stay on H2 (src/test/resources/application.yaml).
+#   docker compose up -d            (or: podman compose up -d)
+#   docker compose up -d postgres   only the database, to run the application from the IDE
+#   docker compose build app        new image (and AOT cache) after a code change
+services:
+  postgres:
+    image: postgres:18
+    container_name: dracma-postgres
+    # always: sobe junto com o daemon Docker, mesmo se parado manualmente antes
+    restart: always
+    environment:
+      POSTGRES_DB: dracma
+      POSTGRES_USER: dracma
+      POSTGRES_PASSWORD: ${DRACMA_DB_PASSWORD:?set DRACMA_DB_PASSWORD in .env (see .env.example)}
+      TZ: America/Sao_Paulo
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - dracma-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dracma -d dracma"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    image: localhost/dracma:latest
+    build:
+      context: .
+      dockerfile: src/main/docker/Dockerfile
+    container_name: dracma-app
+    restart: always
+    # The site has no login and listens on the loopback only: sharing the host network keeps it so
+    # (http://localhost:9000) and makes the database url of application.yaml (localhost:5432) valid.
+    network_mode: host
+    environment:
+      DRACMA_DB_PASSWORD: ${DRACMA_DB_PASSWORD:?set DRACMA_DB_PASSWORD in .env (see .env.example)}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  dracma-data:

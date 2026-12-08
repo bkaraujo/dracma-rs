@@ -1,0 +1,16 @@
+[package]
+name = "dracma-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+br-commons.workspace = true
+dracma-accounting.workspace = true
+dracma-budget.workspace = true
+dracma-project.workspace = true
+dracma-ingest.workspace = true
+
+[lints]
+workspace = true

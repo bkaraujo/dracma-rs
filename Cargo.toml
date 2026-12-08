@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+# Somente std: nenhum crate de terceiros, apenas crates internos do workspace.
+[workspace.dependencies]
+br-commons = { path = "crates/br-commons" }
+dracma-accounting = { path = "crates/dracma-accounting" }
+dracma-budget = { path = "crates/dracma-budget" }
+dracma-project = { path = "crates/dracma-project" }
+dracma-ingest = { path = "crates/dracma-ingest" }
+
+[workspace.lints.rust]
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
