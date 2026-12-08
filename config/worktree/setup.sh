@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Creates, from master, the branch <name>, its worktree ..excluded/worktree/<name> and the database schema <name>,
+# Creates, from master, the branch <name>, its worktree .excluded/worktree/<name> and the database schema <name>,
 # a copy of public (tables and data).
 #   config/worktree/setup.sh <name>
 # DRACMA_PORT: web port of the worktree's application (default 9001; 9000 belongs to the main one).
@@ -18,7 +18,7 @@ port=${DRACMA_PORT:-9001}
 
 # The main checkout, even when called from inside a worktree
 root=$(dirname "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --path-format=absolute --git-common-dir)")
-path=$root/..excluded/worktree/$name
+path=$root/.excluded/worktree/$name
 
 engine=$(command -v docker || command -v podman) || die "docker or podman not found"
 pg() { "$engine" exec -i dracma-postgres "$@"; }
@@ -47,7 +47,7 @@ trap undo EXIT
 
 # Untracked configuration of the worktree: same as the tracked one, pointing to its schema and port
 mkdir -p "$path/.excluded"
-config=$path/..excluded/application.yaml
+config=$path/.excluded/application.yaml
 sed -E -e "s|^([[:space:]]*url:[[:space:]]*jdbc:postgresql:[^?[:space:]]+).*$|\1?currentSchema=$name|" \
     -e "s|^([[:space:]]*port:[[:space:]]*).*$|\1$port|" \
     "$path/application.yaml" > "$config"

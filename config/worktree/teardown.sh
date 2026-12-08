@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Removes the worktree ..excluded/worktree/<name>, the database schema <name> and the branch <name>,
+# Removes the worktree .excluded/worktree/<name>, the database schema <name> and the branch <name>,
 # only when the work is already in master: branch merged and nothing left uncommitted.
 #   config/worktree/teardown.sh <name>
 set -euo pipefail
