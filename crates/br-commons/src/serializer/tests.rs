@@ -21,6 +21,9 @@ mod document {
     fn same_text_gives_the_same_document_inside_the_window() {
         struct Echo;
         impl Format for Echo {
+            fn name(&self) -> &'static str {
+                "echo"
+            }
             fn policy(&self) -> Policy {
                 Policy::Wire
             }

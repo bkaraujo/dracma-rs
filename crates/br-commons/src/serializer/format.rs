@@ -15,6 +15,9 @@ use std::sync::Arc;
 
 /// Um formato: política, regra de chave repetida, emissor e impressor; o resto vem pronto.
 pub trait Format {
+    /// O nome do formato: separa, no cache, o mesmo texto lido por formatos diferentes.
+    fn name(&self) -> &'static str;
+
     /// Como os documentos tratam escalares.
     fn policy(&self) -> Policy;
 
@@ -45,7 +48,7 @@ pub trait Format {
 
     /// Lê e valida o texto; texto igual dentro da janela do cache devolve o mesmo documento.
     fn read_text(&self, text: &str) -> Result<Arc<Document>> {
-        cache::cached(Source::Text(text.to_owned()), || {
+        cache::cached(Source::Text(format!("{}\0{text}", self.name())), || {
             let tree = self.tree(text)?.unwrap_or_default();
             Ok(Arc::new(Document::new(tree, None, self.policy())))
         })
