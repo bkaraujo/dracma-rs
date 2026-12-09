@@ -5,7 +5,7 @@
 //! O elemento raiz é o documento (o nome dele se perde); atributos e elementos filhos são chaves, enviados em ordem, de modo
 //! que irmãos repetidos chegam como a mesma chave de novo (a árvore os junta, `Repeated::Collect`); prefixos de namespace
 //! (`a:doc`, `b:id`) e declarações `xmlns` somem; o texto ao lado de atributos ou filhos é a chave [`TEXT`], o espaço de
-//! layout entre filhos cai; um elemento sem nada é `null`. Valores são sempre texto.
+//! layout entre filhos cai (sem filhos, só atributos, o texto fica como está); um elemento sem nada é `null`. Valores são sempre texto.
 
 use crate::locale::ErrorKey;
 use crate::serializer::error::{Result, SerializerError};
@@ -53,6 +53,8 @@ pub(super) fn root_name(source: &str) -> Option<String> {
 /// Um elemento sendo lido: o mapa dele abre no primeiro atributo ou filho.
 struct Element {
     map: bool,
+    /// Se tem elemento filho (atributos não contam): só então o texto é aparado.
+    nested: bool,
     text: String,
 }
 
@@ -75,8 +77,12 @@ impl Element {
             });
             return;
         }
-        // O espaço entre filhos é layout, não conteúdo.
-        let text = self.text.trim().to_owned();
+        // O espaço entre filhos é layout, não conteúdo; ao lado só de atributos o texto fica como está (`xml:space`).
+        let text = if self.nested {
+            self.text.trim().to_owned()
+        } else {
+            self.text.clone()
+        };
         if !text.is_empty() {
             self.child(processor, TEXT);
             processor.scalar(&Node::Text(text));
@@ -235,9 +241,11 @@ impl<'a> Parser<'a> {
         let name = self.name()?;
         if let Some(parent) = parent {
             parent.child(processor, local(name));
+            parent.nested = true;
         }
         let mut element = Element {
             map: false,
+            nested: false,
             text: String::new(),
         };
         if self.attributes(processor, &mut element)? {

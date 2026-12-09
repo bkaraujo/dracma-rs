@@ -1,7 +1,7 @@
 //! Leitor de planilhas, só leitura de células: `XLSX` (ZIP + XML) e `XLS` (OLE2/CFB + BIFF8).
 //!
-//! Novo em relação ao Java (que usava Apache POI). Só `std`: a descompressão é [`crate::inflate`]; o XML do `XLSX` passa por um
-//! tokenizador mínimo e privado deste módulo (`xml`), a ser trocado por `lang::xml` quando ele existir (DRC-33).
+//! Novo em relação ao Java (que usava Apache POI). Só `std`: a descompressão é [`crate::inflate`]; o XML do `XLSX` é lido por
+//! [`lang::xml`](crate::lang::xml).
 //!
 //! ```
 //! # use br_commons::sheet;
@@ -11,7 +11,6 @@
 mod cfb;
 mod xls;
 mod xlsx;
-mod xml;
 pub mod zip;
 
 use crate::chrono::DateTime;

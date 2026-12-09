@@ -1,15 +1,57 @@
 //! `XLSX` (Office Open XML): ZIP com `workbook.xml`, `sharedStrings.xml`, `styles.xml` e uma parte por aba.
+//!
+//! As partes são lidas por [`lang::xml`](crate::lang::xml): atributos e filhos são chaves, irmãos repetidos uma lista (um só
+//! irmão é o próprio valor, não uma lista), o prefixo de namespace some e um elemento vazio é `null`.
 
-use super::xml::{self, Event, unescape_ooxml};
 use super::zip::{Archive, ZipError};
 use super::{
     Cell, Sheet, SheetError, Workbook, builtin_is_date, code_is_date, serial_to_date_time,
 };
+use crate::lang::xml;
+use crate::serializer::{Node, Pipeline, Repeated};
 use std::collections::HashMap;
 
 /// Limites do Excel; o que passar disso é arquivo quebrado.
 const MAX_ROWS: usize = 1_048_576;
 const MAX_COLUMNS: usize = 16_384;
+
+/// Os valores de uma chave: a lista, ou o valor único como lista de um; nenhum se faltar.
+fn items<'a>(node: &'a Node, key: &str) -> Vec<&'a Node> {
+    match node.get(key) {
+        None => Vec::new(),
+        Some(Node::List(list)) => list.iter().collect(),
+        Some(one) => vec![one],
+    }
+}
+
+/// O atributo `key` do elemento.
+fn attr<'a>(node: &'a Node, key: &str) -> Option<&'a str> {
+    match node.get(key) {
+        Some(Node::Text(text)) => Some(text),
+        _ => None,
+    }
+}
+
+/// O texto de um elemento folha, com ou sem atributos (`<t xml:space="preserve">`); vazio se não houver.
+fn leaf_text(node: Option<&Node>) -> &str {
+    match node {
+        Some(Node::Text(text)) => text,
+        Some(map @ Node::Map(_)) => attr(map, xml::TEXT).unwrap_or_default(),
+        _ => "",
+    }
+}
+
+/// O texto de um `<si>` ou `<is>`: os `<t>` e os de cada `<r>`, sem o fonético (`<rPh>`).
+fn rich_text(node: &Node) -> String {
+    let mut text = String::new();
+    for part in items(node, "t") {
+        text.push_str(leaf_text(Some(part)));
+    }
+    for run in items(node, "r") {
+        text.push_str(&rich_text(run));
+    }
+    text
+}
 
 pub(super) fn read(bytes: &[u8]) -> Result<Workbook, SheetError> {
     let archive = Archive::open(bytes).map_err(|error| match error {
@@ -19,7 +61,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<Workbook, SheetError> {
     if !archive.contains("xl/workbook.xml") {
         return Err(SheetError::Format);
     }
-    let part = |name: &str| -> Result<Option<Vec<Event>>, SheetError> {
+    let part = |name: &str| -> Result<Option<Node>, SheetError> {
         if !archive.contains(name) {
             return Ok(None);
         }
@@ -27,52 +69,50 @@ pub(super) fn read(bytes: &[u8]) -> Result<Workbook, SheetError> {
             .read(name)
             .map_err(|error| SheetError::corrupt(format!("{name}: {error}")))?;
         let text = String::from_utf8_lossy(&data);
-        xml::tokenize(&text)
-            .map(Some)
-            .ok_or_else(|| SheetError::corrupt(format!("{name}: malformed xml")))
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        Pipeline::tree_with(&*xml::emitter(text), Repeated::Collect)
+            .map(|tree| Some(tree.unwrap_or_default()))
+            .map_err(|error| SheetError::corrupt(format!("{name}: {error}")))
     };
     let workbook = part("xl/workbook.xml")?.ok_or(SheetError::Format)?;
     let rels = part("xl/_rels/workbook.xml.rels")?
-        .map(|events| relationships(&events))
+        .map(|tree| relationships(&tree))
         .unwrap_or_default();
     let strings = part("xl/sharedStrings.xml")?
-        .map(|events| shared_strings(&events))
+        .map(|tree| shared_strings(&tree))
         .unwrap_or_default();
     let date_styles = part("xl/styles.xml")?
-        .map(|events| date_styles(&events))
+        .map(|tree| date_styles(&tree))
         .unwrap_or_default();
-    let date1904 = workbook.iter().any(|event| {
-        matches!(event, Event::Start { name, .. } if name == "workbookPr")
-            && matches!(event.attr("date1904"), Some("1" | "true"))
-    });
+    let date1904 = items(&workbook, "workbookPr")
+        .iter()
+        .any(|pr| matches!(attr(pr, "date1904"), Some("1" | "true")));
 
     let mut sheets = Vec::new();
-    for event in &workbook {
-        if !matches!(event, Event::Start { name, .. } if name == "sheet") {
-            continue;
-        }
-        let name = event.attr("name").unwrap_or_default().to_owned();
-        let hidden = matches!(event.attr("state"), Some("hidden" | "veryHidden"));
-        let target = event
-            .attr("id")
+    let listed = workbook
+        .get("sheets")
+        .map(|node| items(node, "sheet"))
+        .unwrap_or_default();
+    for entry in listed {
+        let name = attr(entry, "name").unwrap_or_default().to_owned();
+        let hidden = matches!(attr(entry, "state"), Some("hidden" | "veryHidden"));
+        let target = attr(entry, "id")
             .and_then(|id| rels.get(id))
             .ok_or_else(|| SheetError::corrupt(format!("sheet {name}: no relationship")))?;
-        let events = part(target)?
+        let tree = part(target)?
             .ok_or_else(|| SheetError::corrupt(format!("sheet {name}: part {target} missing")))?;
         let mut sheet = Sheet::new(name, hidden);
-        read_sheet(&events, &strings, &date_styles, date1904, &mut sheet)?;
+        read_sheet(&tree, &strings, &date_styles, date1904, &mut sheet)?;
         sheets.push(sheet);
     }
     Ok(Workbook { sheets })
 }
 
 /// `rId` para o caminho da parte dentro do ZIP.
-fn relationships(events: &[Event]) -> HashMap<String, String> {
+fn relationships(tree: &Node) -> HashMap<String, String> {
     let mut map = HashMap::new();
-    for event in events {
-        if matches!(event, Event::Start { name, .. } if name == "Relationship")
-            && let (Some(id), Some(target)) = (event.attr("Id"), event.attr("Target"))
-        {
+    for relationship in items(tree, "Relationship") {
+        if let (Some(id), Some(target)) = (attr(relationship, "Id"), attr(relationship, "Target")) {
             let path = match target.strip_prefix('/') {
                 Some(absolute) => absolute.to_owned(),
                 None => format!("xl/{target}"),
@@ -83,67 +123,71 @@ fn relationships(events: &[Event]) -> HashMap<String, String> {
     map
 }
 
-/// O texto de cada `<si>`: os `<t>` (de `<r>` também), sem o fonético (`<rPh>`).
-fn shared_strings(events: &[Event]) -> Vec<String> {
-    let mut strings = Vec::new();
-    let mut current = String::new();
-    let (mut in_si, mut in_t, mut in_phonetic) = (false, false, false);
-    for event in events {
-        match event {
-            Event::Start { name, .. } => match name.as_str() {
-                "si" => (in_si, current) = (true, String::new()),
-                "rPh" => in_phonetic = true,
-                "t" => in_t = true,
-                _ => {}
-            },
-            Event::End { name } => match name.as_str() {
-                "si" => {
-                    in_si = false;
-                    strings.push(unescape_ooxml(&current));
-                }
-                "rPh" => in_phonetic = false,
-                "t" => in_t = false,
-                _ => {}
-            },
-            Event::Text(text) if in_si && in_t && !in_phonetic => current.push_str(text),
-            Event::Text(_) => {}
-        }
-    }
-    strings
+/// O texto de cada `<si>`.
+fn shared_strings(tree: &Node) -> Vec<String> {
+    items(tree, "si")
+        .into_iter()
+        .map(|si| unescape_ooxml(&rich_text(si)))
+        .collect()
 }
 
 /// Para cada `xf` de `cellXfs`: se o formato dele é de data/hora.
-fn date_styles(events: &[Event]) -> Vec<bool> {
+fn date_styles(tree: &Node) -> Vec<bool> {
     let mut codes: HashMap<u32, String> = HashMap::new();
-    let mut styles = Vec::new();
-    let mut in_xfs = false;
-    for event in events {
-        match event {
-            Event::Start { name, .. } if name == "numFmt" => {
-                if let (Some(id), Some(code)) = (
-                    event.attr("numFmtId").and_then(|id| id.parse().ok()),
-                    event.attr("formatCode"),
-                ) {
-                    codes.insert(id, code.to_owned());
-                }
-            }
-            Event::Start { name, .. } if name == "cellXfs" => in_xfs = true,
-            Event::End { name } if name == "cellXfs" => in_xfs = false,
-            Event::Start { name, .. } if name == "xf" && in_xfs => {
-                let id: u32 = event
-                    .attr("numFmtId")
-                    .and_then(|id| id.parse().ok())
-                    .unwrap_or(0);
-                styles.push(
-                    codes
-                        .get(&id)
-                        .map_or_else(|| builtin_is_date(id), |code| code_is_date(code)),
-                );
-            }
-            _ => {}
+    for format in tree
+        .get("numFmts")
+        .map(|node| items(node, "numFmt"))
+        .unwrap_or_default()
+    {
+        if let (Some(id), Some(code)) = (
+            attr(format, "numFmtId").and_then(|id| id.parse().ok()),
+            attr(format, "formatCode"),
+        ) {
+            codes.insert(id, code.to_owned());
         }
     }
-    styles
+    let xfs = tree
+        .get("cellXfs")
+        .map(|node| items(node, "xf"))
+        .unwrap_or_default();
+    xfs.into_iter()
+        .map(|xf| {
+            let id: u32 = attr(xf, "numFmtId")
+                .and_then(|id| id.parse().ok())
+                .unwrap_or(0);
+            codes
+                .get(&id)
+                .map_or_else(|| builtin_is_date(id), |code| code_is_date(code))
+        })
+        .collect()
+}
+
+/// Resolve os escapes `_xHHHH_` do OOXML (um caractere UTF-16), como `_x000D_`.
+fn unescape_ooxml(text: &str) -> String {
+    if !text.contains("_x") {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '_'
+            && i + 6 < chars.len()
+            && chars[i + 1] == 'x'
+            && chars[i + 6] == '_'
+            && chars[i + 2..i + 6].iter().all(char::is_ascii_hexdigit)
+        {
+            let hex: String = chars[i + 2..i + 6].iter().collect();
+            if let Some(ch) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                out.push(ch);
+                i += 7;
+                continue;
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
 }
 
 /// `B12` em (linha 11, coluna 1), de 0; `None` se não for uma referência dentro dos limites.
@@ -166,7 +210,7 @@ fn parse_ref(reference: &str) -> Option<(usize, usize)> {
         .then_some((row - 1, column - 1))
 }
 
-/// A célula em curso: tipo (`t`), se o estilo é de data, `<v>` e texto de `<is>`.
+/// Uma `<c>`: tipo (`t`), se o estilo é de data, `<v>` e texto de `<is>`.
 struct Pending {
     kind: String,
     is_date: bool,
@@ -175,73 +219,44 @@ struct Pending {
 }
 
 fn read_sheet(
-    events: &[Event],
+    tree: &Node,
     strings: &[String],
     date_styles: &[bool],
     date1904: bool,
     sheet: &mut Sheet,
 ) -> Result<(), SheetError> {
-    let (mut row, mut column) = (0usize, 0usize);
     let mut next_row = 0usize;
-    let mut cell: Option<Pending> = None;
-    let (mut in_v, mut in_is_t, mut in_inline) = (false, false, false);
-    for event in events {
-        match event {
-            Event::Start { name, .. } => match name.as_str() {
-                "row" => {
-                    row = event
-                        .attr("r")
-                        .and_then(|r| r.parse::<usize>().ok())
-                        .map_or(next_row, |r| r.saturating_sub(1));
-                    if row >= MAX_ROWS {
-                        return Err(SheetError::corrupt("row out of range"));
-                    }
-                    next_row = row + 1;
-                    column = 0;
-                }
-                "c" => {
-                    if let Some(at) = event.attr("r").and_then(parse_ref) {
-                        (row, column) = at;
-                    } else if column >= MAX_COLUMNS {
-                        return Err(SheetError::corrupt("column out of range"));
-                    }
-                    let style: usize = event.attr("s").and_then(|s| s.parse().ok()).unwrap_or(0);
-                    cell = Some(Pending {
-                        kind: event.attr("t").unwrap_or("n").to_owned(),
-                        is_date: date_styles.get(style).copied().unwrap_or(false),
-                        value: String::new(),
-                        inline: String::new(),
-                    });
-                }
-                "v" => in_v = true,
-                "is" => in_inline = true,
-                "t" if in_inline => in_is_t = true,
-                _ => {}
-            },
-            Event::End { name } => match name.as_str() {
-                "v" => in_v = false,
-                "is" => in_inline = false,
-                "t" => in_is_t = false,
-                "c" => {
-                    if let Some(pending) = cell.take() {
-                        let parsed = finish(&pending, strings, date1904);
-                        if parsed != Cell::Empty {
-                            sheet.set(row, column, parsed);
-                        }
-                        column += 1;
-                    }
-                }
-                _ => {}
-            },
-            Event::Text(text) => {
-                if let Some(pending) = cell.as_mut() {
-                    if in_v {
-                        pending.value.push_str(text);
-                    } else if in_is_t {
-                        pending.inline.push_str(text);
-                    }
-                }
+    let rows = tree
+        .get("sheetData")
+        .map(|node| items(node, "row"))
+        .unwrap_or_default();
+    for entry in rows {
+        let mut row = attr(entry, "r")
+            .and_then(|r| r.parse::<usize>().ok())
+            .map_or(next_row, |r| r.saturating_sub(1));
+        if row >= MAX_ROWS {
+            return Err(SheetError::corrupt("row out of range"));
+        }
+        next_row = row + 1;
+        let mut column = 0usize;
+        for cell in items(entry, "c") {
+            if let Some(at) = attr(cell, "r").and_then(parse_ref) {
+                (row, column) = at;
+            } else if column >= MAX_COLUMNS {
+                return Err(SheetError::corrupt("column out of range"));
             }
+            let style: usize = attr(cell, "s").and_then(|s| s.parse().ok()).unwrap_or(0);
+            let pending = Pending {
+                kind: attr(cell, "t").unwrap_or("n").to_owned(),
+                is_date: date_styles.get(style).copied().unwrap_or(false),
+                value: leaf_text(cell.get("v")).to_owned(),
+                inline: cell.get("is").map(rich_text).unwrap_or_default(),
+            };
+            let parsed = finish(&pending, strings, date1904);
+            if parsed != Cell::Empty {
+                sheet.set(row, column, parsed);
+            }
+            column += 1;
         }
     }
     Ok(())
@@ -277,6 +292,28 @@ mod tests {
     use super::super::tests::expected_book;
     use super::super::zip::stored_zip;
     use super::super::{Cell, SheetError, read};
+    use super::unescape_ooxml;
+
+    #[test]
+    fn ooxml_escapes() {
+        assert_eq!(unescape_ooxml("a_x000D_b_x00zz_c"), "a\rb_x00zz_c");
+    }
+
+    #[test]
+    fn entities_cdata_namespaces_and_preserved_space() {
+        let sheet = "\u{feff}<?xml version=\"1.0\"?><x:worksheet xmlns:x=\"u\"><x:sheetData><x:row>\
+            <x:c t=\"inlineStr\"><x:is><x:t xml:space=\"preserve\"> a &amp; b </x:t></x:is></x:c>\
+            <x:c t=\"s\"><x:v>0</x:v></x:c><x:c t=\"str\"><x:v><![CDATA[<raw>]]></x:v></x:c>\
+            <x:c/><x:c><x:v>2</x:v></x:c></x:row></x:sheetData></x:worksheet>";
+        let shared = "<sst><si><t xml:space=\"preserve\">  x </t></si></sst>";
+        let workbook = read(&book(sheet, shared, "<styleSheet/>", ""))
+            .unwrap_or_else(|error| panic!("{error}"));
+        let row: Vec<String> = workbook.sheets()[0].rows()[0]
+            .iter()
+            .map(Cell::text)
+            .collect();
+        assert_eq!(row, [" a & b ", "  x ", "<raw>", "", "2"]);
+    }
 
     #[test]
     fn libreoffice_xlsx() {

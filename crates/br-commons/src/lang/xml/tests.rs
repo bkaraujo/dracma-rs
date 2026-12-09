@@ -235,3 +235,13 @@ fn text_beside_children_is_the_value_key() {
         Ok(Some(map(vec![("x", text("1")), (TEXT, text("hi"))])))
     );
 }
+
+#[test]
+fn text_beside_only_attributes_keeps_its_spaces() {
+    let tree =
+        crate::serializer::Pipeline::tree_with(&*emitter("<a x=\"1\"> hi </a>"), Repeated::Collect);
+    assert_eq!(
+        tree,
+        Ok(Some(map(vec![("x", text("1")), (TEXT, text(" hi "))])))
+    );
+}
