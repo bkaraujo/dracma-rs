@@ -36,3 +36,9 @@ recusa nem remova manualmente.
 
 Inicie a aplicação para análise visual. No worktree, execute a partir da raiz dele com
 `DRACMA_CONFIG=.excluded/application.yaml` (schema da branch, http://localhost:9001).
+
+
+## Implementações de Referência
+
+/home/baraujo/dracma-rs/.excluded/dracma
+/home/baraujo/dracma-rs/.excluded/openboard
