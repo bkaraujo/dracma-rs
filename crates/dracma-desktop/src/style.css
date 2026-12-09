@@ -1,0 +1,75 @@
+/* As cores nomeadas (@bg, @card, @text...) vêm de theme::palette, escrita antes deste arquivo. */
+
+window, popover { font-family: "Inter Variable", Inter, sans-serif; }
+window { background: @bg; font-size: 13px; }
+/* O conteúdo leva as cores do tema; a barra de título também, senão o título herda a cor errada do tema GTK. */
+.dr-app { background: @bg; color: @text; }
+headerbar, .titlebar { background: @bg; color: @text; border-bottom: 1px solid @line; box-shadow: none; }
+headerbar windowcontrols button { color: @text; background: alpha(@text, 0.08); }
+
+.dr-sidebar { padding: 4px 8px 8px 8px; }
+.dr-sidebar label, .dr-sidebar button label { color: @text; }
+.dr-sidebar .dr-period-label label { color: @side_fg; font-weight: 600; }
+.dr-sidebar .dr-row.dr-selected label { color: @side_fg; }
+.dr-sidebar .dr-theme button label { color: @muted; }
+.dr-sidebar .dr-theme button.dr-on label { color: @accent; }
+.dr-sidebar .dr-brand-name { color: @brand; }
+.dr-brand { padding: 12px 10px 14px 10px; }
+.dr-brand-name { font-weight: 700; font-size: 14px; color: @accent; }
+.dr-row { padding: 6px 10px; min-height: 0; border-radius: 8px; border: none; box-shadow: none; background: none; color: @text; }
+.dr-row:hover { background: alpha(@accent, 0.08); }
+.dr-row.dr-selected { background: @soft; color: @accent; font-weight: 600; }
+.dr-row label { font-weight: inherit; }
+.dr-server { font-size: 11px; color: @muted; opacity: 0.8; padding: 6px 10px 0 10px; }
+
+.dr-page { background: @card; border-radius: 12px; margin: 8px 8px 8px 0; border: 1px solid @line; }
+.dr-page-head { padding: 12px 18px; border-bottom: 1px solid @line; }
+.dr-title { font-weight: 700; font-size: 16px; }
+.dr-period { background: @soft; border-radius: 999px; padding: 2px; margin: 0 0 10px 0; }
+.dr-period .dr-period-label { min-width: 0; padding: 0 8px; }
+.dr-period button { border-radius: 999px; min-width: 28px; min-height: 28px; padding: 0; border: none; box-shadow: none; background: none; color: @muted; }
+.dr-period button:hover { background: @card; color: @accent; }
+
+.dr-content { padding: 16px 18px; }
+.dr-muted { color: @muted; }
+.dr-small { font-size: 12px; }
+.dr-group { font-weight: 600; }
+.dr-frozen { color: @muted; font-style: italic; }
+.dr-account { padding: 8px 4px; border-bottom: 1px solid @line; }
+.dr-chip { border: 1px solid @line; border-radius: 6px; padding: 0 6px; font-size: 11px; color: @muted; }
+
+.dr-banner { background: @danger_soft; border: 1px solid alpha(@danger, 0.4); border-radius: 10px; padding: 12px 14px; }
+.dr-banner .dr-banner-title { color: @danger; font-weight: 700; }
+.dr-primary { background: @accent; color: @accent_text; border: none; box-shadow: none; border-radius: 8px; padding: 6px 14px; }
+.dr-primary:hover { background: @accent_hover; }
+.dr-footer { padding: 6px 18px; font-size: 12px; color: @muted; border-top: 1px solid @line; }
+
+/* O seletor de tema, como o `.dr-theme` da web: o botão do tema escolhido fica em destaque. */
+.dr-theme { background: @soft; border-radius: 999px; padding: 2px; }
+.dr-theme button { border-radius: 999px; min-width: 26px; min-height: 24px; padding: 0; border: none; box-shadow: none; background: none; color: @muted; }
+.dr-theme button:hover { color: @text; }
+.dr-theme button.dr-on { background: @card; color: @accent; }
+
+/* O modal de mês/ano: a camada escurece a janela; o cartão fica no centro. */
+.dr-scrim { background: alpha(black, 0.45); }
+.dr-dialog { background: @card; color: @text; border: 1px solid @line; border-radius: 12px; padding: 18px; min-width: 300px; }
+.dr-dialog label { color: @text; }
+.dr-dialog-title { font-weight: 700; font-size: 16px; }
+.dr-year-nav { background: @soft; border-radius: 999px; padding: 2px; }
+.dr-year-nav button { border-radius: 999px; min-width: 28px; min-height: 28px; padding: 0; border: none; box-shadow: none; background: none; color: @muted; }
+.dr-year-nav button:hover { background: @card; color: @accent; }
+.dr-year { font-weight: 600; color: @accent; }
+.dr-dialog .dr-year { color: @accent; }
+.dr-month { border: none; box-shadow: none; border-radius: 8px; padding: 8px 0; background: alpha(@text, 0.06); color: @text; }
+.dr-month:hover { background: alpha(@accent, 0.16); }
+.dr-month.dr-on { background: @accent; }
+.dr-month.dr-on label { color: @accent_text; }
+.dr-secondary { border: none; box-shadow: none; border-radius: 8px; padding: 6px 14px; background: alpha(@text, 0.08); color: @text; }
+.dr-secondary:hover { background: alpha(@text, 0.14); }
+.dr-primary label { color: @accent_text; }
+
+/* Barra lateral: seleção, hover e botões vêm das cores `side_*` do tema (véu claro no azul escuro; verde suave no claro). */
+.dr-sidebar .dr-row:hover { background: @side_hover; }
+.dr-sidebar .dr-row.dr-selected { background: @side_sel_bg; }
+.dr-sidebar .dr-period, .dr-sidebar .dr-theme { background: @side_pill; }
+.dr-sidebar .dr-period button:hover { background: @side_btn_hover; }

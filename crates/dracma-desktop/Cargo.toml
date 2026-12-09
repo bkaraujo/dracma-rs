@@ -6,7 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-br-commons.workspace = true
+br-commons = { workspace = true, features = ["gtk"] }
 
 [lints]
 workspace = true

@@ -1,5 +1,22 @@
 //! Aplicação desktop GTK 4 do DRACMA, cliente HTTP da API JSON.
 
+mod api;
+mod config;
+mod font;
+mod screen;
+mod shell;
+mod theme;
+
+use br_commons::gui::gtk;
+use br_commons::logger;
+
 fn main() {
-    println!("dracma-desktop");
+    logger::init();
+    logger::log_panics();
+    font::load();
+    let config = config::Config::load();
+    let status = gtk::run("br.comunidade.dracma.desktop", move |app| {
+        shell::build(app, &config)
+    });
+    std::process::exit(status);
 }

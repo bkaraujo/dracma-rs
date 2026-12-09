@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# GTK 4 por FFI própria (`gui::gtk`); exige só a `libgtk-4` do sistema.
+gtk = []
+
 [dependencies]
 
 [lints]
