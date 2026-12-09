@@ -29,6 +29,7 @@ pub mod money;
 pub mod parser;
 pub mod pdf;
 pub mod platform;
+pub mod protocol;
 pub mod result;
 pub mod serializer;
 pub mod sheet;
