@@ -37,6 +37,7 @@ pub mod strings;
 pub mod text;
 pub mod threads;
 pub mod tuple;
+pub mod web;
 
 pub use mapper::Mapper;
 pub use parser::Parser;
