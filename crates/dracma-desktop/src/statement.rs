@@ -4,7 +4,7 @@
 //! O endereço da seleção é o que a API usa: os ids das contas marcadas, 16 bytes cada, em base64 URL-safe sem preenchimento; nenhuma, `0`.
 //! Marcar ou desmarcar lê só o extrato (a lista de contas fica como está), com espera de 300 ms para juntar cliques seguidos.
 
-use crate::api::{Ledger, Line, Money, StatementView, Summary};
+use crate::api::{Badge, Ledger, Line, Mark, Money, StatementView, Summary};
 use crate::shell::Shell;
 use br_commons::crypto::base64_encode;
 use br_commons::gui::gtk::{self, Align, Widget};
@@ -63,7 +63,7 @@ fn cell(content: Widget, width: i32) -> Widget {
 }
 
 /// O valor, com a cor do sinal: saída em vermelho, entrada em verde, zero apagado.
-fn amount(money: &Money) -> Widget {
+pub(crate) fn amount(money: &Money) -> Widget {
     let label = Widget::label(&money.text)
         .class("dr-amount")
         .halign(Align::End)
@@ -123,13 +123,8 @@ fn line_row(me: &Weak<Shell>, line: &Line) -> Widget {
         names.append(Widget::label(part).left().wrap());
     }
     head.append(names);
-    if let Some((label, hint)) = &line.badge {
-        head.append(
-            Widget::label(label)
-                .class("dr-chip")
-                .tooltip(hint)
-                .valign(Align::Center),
-        );
+    if let Some(badge) = &line.badge {
+        head.append(badge_chip(badge));
     }
     match line.reversal.as_deref() {
         Some("whole") => head.append(
@@ -181,6 +176,25 @@ fn line_row(me: &Weak<Shell>, line: &Line) -> Widget {
     row
 }
 
+/// O selo da parcela, como na web: a primeira (compra começando) em verde com ▶, a última (acabando) em vermelho com ■,
+/// as do meio com borda tracejada.
+fn badge_chip(badge: &Badge) -> Widget {
+    let (text, class) = match badge.mark {
+        Mark::First => (format!("▶ {}", badge.label), "dr-chip-first"),
+        Mark::Last => (format!("■ {}", badge.label), "dr-chip-last"),
+        Mark::Middle => (badge.label.clone(), "dr-chip-mid"),
+    };
+    let chip = Widget::label(&text)
+        .class("dr-chip")
+        .class(class)
+        .valign(Align::Center);
+    if badge.hint.is_empty() {
+        chip
+    } else {
+        chip.tooltip(&badge.hint)
+    }
+}
+
 /// Os ícones de uma linha: detalhes/editar e excluir; bloqueados (e com o motivo na dica) quando a posição está fechada.
 fn line_actions(me: &Weak<Shell>, line: &Line) -> Widget {
     let box_ = Widget::hbox(2).min_width(64).expand(false, false);
@@ -220,18 +234,8 @@ fn line_actions(me: &Weak<Shell>, line: &Line) -> Widget {
     box_
 }
 
-/// O painel do extrato: os dois resumos e a tabela, ou o aviso de nenhuma conta marcada.
-fn fill_pane(me: &Weak<Shell>, pane: Widget, ledger: Option<&Ledger>) {
-    pane.clear();
-    let Some(ledger) = ledger else {
-        pane.append(Widget::label("Nenhuma conta selecionada.").class("dr-muted"));
-        return;
-    };
-    let summaries = Widget::hbox(12);
-    summaries.append(summary("Realizado", &ledger.realized));
-    summaries.append(summary("Realizado + planejado", &ledger.projected));
-    pane.append(summaries);
-
+/// A tabela de lançamentos (cabeçalho, linhas ou a mensagem de vazio); serve ao extrato e aos parcelamentos.
+pub(crate) fn lines_table(me: &Weak<Shell>, lines: &[Line], empty: &str) -> Widget {
     let table = Widget::vbox(0).class("dr-card").class("dr-lines");
     let head = Widget::hbox(8).class("dr-line-head");
     head.append(cell(Widget::label("DATA").left(), 96));
@@ -244,12 +248,28 @@ fn fill_pane(me: &Weak<Shell>, pane: Widget, ledger: Option<&Ledger>) {
         130,
     ));
     table.append(head);
-    if ledger.lines.is_empty() {
-        table.append(Widget::label(&ledger.empty).class("dr-muted").left());
+    if lines.is_empty() {
+        table.append(Widget::label(empty).class("dr-muted").left());
     }
-    for line in &ledger.lines {
+    for line in lines {
         table.append(line_row(me, line));
     }
+    table
+}
+
+/// O painel do extrato: os dois resumos e a tabela, ou o aviso de nenhuma conta marcada.
+fn fill_pane(me: &Weak<Shell>, pane: Widget, ledger: Option<&Ledger>) {
+    pane.clear();
+    let Some(ledger) = ledger else {
+        pane.append(Widget::label("Nenhuma conta selecionada.").class("dr-muted"));
+        return;
+    };
+    let summaries = Widget::hbox(12);
+    summaries.append(summary("Realizado", &ledger.realized));
+    summaries.append(summary("Realizado + planejado", &ledger.projected));
+    pane.append(summaries);
+
+    let table = lines_table(me, &ledger.lines, &ledger.empty);
     // A tabela rola sozinha, com a própria barra (a página do extrato não rola).
     pane.append(Widget::scrolled_bar(table).expand(true, true));
 }

@@ -36,6 +36,21 @@ impl Screen {
         Self::Import,
     ];
 
+    /// O ícone da tela (Font Awesome Free, sólido), o mesmo da web.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::Accounts => "\u{f0e8}",     // sitemap
+            Self::Statement => "\u{f570}",    // file-invoice
+            Self::Installments => "\u{f09d}", // credit-card
+            Self::Budget => "\u{f4d3}",       // piggy-bank
+            Self::Projects => "\u{f542}",     // diagram-project
+            Self::Evolution => "\u{f201}",    // chart-line
+            Self::NetWorth => "\u{f24e}",     // scale-balanced
+            Self::Import => "\u{f56f}",       // file-import
+            Self::Settings => "\u{f013}",     // gear
+        }
+    }
+
     /// Nome estável da tela no arquivo de configuração.
     pub fn key(self) -> &'static str {
         match self {

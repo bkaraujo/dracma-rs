@@ -582,6 +582,7 @@ impl Shell {
                 Ok(data) => {
                     let content = shell.deletion_content(&for_content, data, "", &HashMap::new());
                     shell.replace_dialog(content, None);
+                    shell.cancel_on_escape();
                 }
                 Err(error) => shell.open_failed(&error),
             },
@@ -665,6 +666,7 @@ impl Shell {
                     Err(WriteError::Refused(errors)) => {
                         let content = shell.deletion_content(&id, data, &rebase, &errors);
                         shell.replace_dialog(content, None);
+                        shell.cancel_on_escape();
                     }
                     Err(WriteError::Failed(error)) => {
                         shell.close_dialog();
@@ -698,6 +700,7 @@ impl Shell {
                 self.apply_tree();
             }
             "statement" => self.show(crate::screen::Screen::Statement),
+            "installments" => self.show(crate::screen::Screen::Installments),
             "entry" | "entry-delete" | "entry-edit" | "entry-reverse" | "entry-long" => {
                 let delete = step == "entry-delete";
                 let mode = match step {

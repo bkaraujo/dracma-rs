@@ -85,6 +85,7 @@ pub fn palette(dark: bool) -> &'static str {
          @define-color line #2a4573; @define-color accent #34d399; @define-color accent_hover #6ee7b7;\n\
          @define-color accent_text #06251c; @define-color soft #24467a; @define-color danger #ff8a80;\n\
          @define-color danger_soft #3b2431;\n\
+         @define-color info #7cb7ff; @define-color violet #c4a5ff; @define-color warn #fbbf24;\n\
          @define-color brand #f5f5f7; @define-color side_fg #f5f5f7; @define-color side_hover rgba(245,245,247,0.08);\n\
          @define-color side_sel_bg rgba(245,245,247,0.16); @define-color side_pill rgba(245,245,247,0.10);\n\
          @define-color side_btn_hover rgba(245,245,247,0.12);\n"
@@ -93,6 +94,7 @@ pub fn palette(dark: bool) -> &'static str {
          @define-color line #e1e6ee; @define-color accent #0f766e; @define-color accent_hover #115e59;\n\
          @define-color accent_text #ffffff; @define-color soft #e8f5f3; @define-color danger #b42318;\n\
          @define-color danger_soft #fdecea;\n\
+         @define-color info #1d5fbf; @define-color violet #7c3aed; @define-color warn #b45309;\n\
          @define-color brand #0f766e; @define-color side_fg #0f766e; @define-color side_hover rgba(15,118,110,0.08);\n\
          @define-color side_sel_bg #e8f5f3; @define-color side_pill #e8f5f3;\n\
          @define-color side_btn_hover #ffffff;\n"

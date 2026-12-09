@@ -118,6 +118,7 @@ unsafe extern "C" {
     fn gtk_adjustment_get_value(adjustment: Ptr) -> c_double;
     fn gtk_adjustment_set_value(adjustment: Ptr, value: c_double);
     fn gtk_button_get_child(button: Ptr) -> Ptr;
+    fn gtk_button_set_child(button: Ptr, child: Ptr);
     fn gtk_button_get_type() -> c_ulong;
     fn gtk_label_get_type() -> c_ulong;
     fn g_type_check_instance_is_a(instance: Ptr, iface_type: c_ulong) -> c_int;
@@ -378,6 +379,23 @@ impl Widget {
             connect::<Click>(button, "clicked", handler, Box::new(on_click));
         }
         Self(button)
+    }
+
+    /// Botão com um ícone (`glyph`, de uma fonte de ícones: classe `dr-fa`) e o texto ao lado, alinhados à esquerda.
+    pub fn icon_button(glyph: &str, value: &str, on_click: impl Fn() + 'static) -> Self {
+        let button = Self::button("", on_click);
+        let row = Self::hbox(6);
+        row.append(
+            Self::label(glyph)
+                .class("dr-fa")
+                .centered()
+                .min_width(20)
+                .expand(false, false),
+        );
+        row.append(Self::label(value).left().expand(true, false));
+        // SAFETY: `button.0` é um botão vivo e `row.0` um widget novo, que passa a ser filho dele.
+        unsafe { gtk_button_set_child(button.0, row.0) };
+        button
     }
 
     /// Campo editável ou só de leitura (`entry`).

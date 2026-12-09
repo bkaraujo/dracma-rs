@@ -256,7 +256,7 @@ impl Shell {
         // Cabeçalho: "← Extrato" à esquerda, o nome centralizado, as ações à direita (lados de mesma largura).
         self.lead.clear();
         self.lead.append(
-            action(&self.me, "← Voltar", |shell| shell.load_statement())
+            action(&self.me, "← Voltar", |shell| shell.reload())
                 .class("dr-secondary")
                 .tooltip("Voltar ao extrato (Esc)"),
         );
@@ -608,7 +608,7 @@ impl Shell {
             (state.mode, entry.id.clone())
         };
         if mode == Mode::View {
-            self.load_statement();
+            self.reload();
         } else {
             self.show_entry(&id, Mode::View, None);
         }
@@ -979,6 +979,7 @@ impl Shell {
         );
         card.append(buttons);
         self.replace_dialog(card, None);
+        self.cancel_on_escape();
     }
 
     /// Exclui; aceito, fecha, avisa e lê o extrato de novo (mantendo a rolagem); recusado, a janela volta com o motivo.
@@ -995,8 +996,7 @@ impl Shell {
                     Ok(written) => {
                         shell.close_dialog();
                         shell.toast(written.notice.level, &written.notice.text);
-                        let address = shell.statement.borrow().address.clone();
-                        shell.fetch_statement(address, false);
+                        shell.refresh_lines();
                     }
                     Err(WriteError::Refused(errors)) => {
                         let text = errors.values().cloned().collect::<Vec<_>>().join(" ");

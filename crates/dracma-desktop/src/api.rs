@@ -390,6 +390,16 @@ impl Api {
         statement_of(&self.get_with(address, &[("Periodo", month)])?)
     }
 
+    /// `GET /api/parcelamentos` no mês `month` (cabeçalho `Periodo`, `yyyyMM`): as compras parceladas com parcela no mês.
+    ///
+    /// # Errors
+    /// Como [`Api::get`].
+    pub fn installments(&self, month: &str) -> Result<Installments, ApiError> {
+        Ok(installments_of(
+            &self.get_with("/parcelamentos", &[("Periodo", month)])?,
+        ))
+    }
+
     /// `GET /api/lancamento/{id}`: os detalhes de um lançamento.
     ///
     /// # Errors
@@ -452,6 +462,28 @@ impl Api {
     }
 }
 
+/// Onde a parcela está na compra: a primeira, a última ou uma do meio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    /// Primeira parcela (começando).
+    First,
+    /// Última parcela (acabando).
+    Last,
+    /// Qualquer outra.
+    Middle,
+}
+
+/// O selo de parcela de uma linha (`3/12`), com a dica e a posição na compra.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Badge {
+    /// Texto (`3/12`).
+    pub label: String,
+    /// Dica (`Primeira parcela`, `Última parcela` ou vazia).
+    pub hint: String,
+    /// Posição na compra.
+    pub mark: Mark,
+}
+
 /// Um valor em dinheiro: o texto da API (`-R$ 1.594,53`) e se é negativo.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Money {
@@ -510,7 +542,7 @@ pub struct Line {
     /// Caminho das contrapartes; vazio é movimento interno.
     pub counterparts: Option<String>,
     /// Selo de parcela: texto e dica.
-    pub badge: Option<(String, String)>,
+    pub badge: Option<Badge>,
     /// Estorno: `whole` ou `partial`.
     pub reversal: Option<String>,
     /// Planejado (ainda não realizado)?
@@ -525,6 +557,27 @@ pub struct Line {
     pub actions: String,
     /// Por que as ações estão bloqueadas.
     pub locked: Option<String>,
+}
+
+/// Os parcelamentos do mês: o que a tela diz, os totais e as linhas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Installments {
+    /// O que a tela diz do mês (`Parcelas vigentes em …`).
+    pub caption: String,
+    /// Quantas transações parceladas (texto da API).
+    pub count: String,
+    /// Total do mês.
+    /// O que entrou no mês (soma das parcelas que começam nele).
+    pub entered: Money,
+    /// O que saiu no mês (soma das parcelas que terminam nele).
+    pub left: Money,
+    pub month_total: Money,
+    /// Total a pagar (o que falta).
+    pub to_pay: Money,
+    /// Linhas, cada uma com o selo da parcela.
+    pub lines: Vec<Line>,
+    /// Mensagem de mês sem parcelas.
+    pub empty: String,
 }
 
 /// O extrato das contas marcadas no mês.
@@ -762,26 +815,7 @@ fn statement_of(tree: &Node) -> Result<StatementView, ApiError> {
                 .and_then(Node::as_list)
                 .unwrap_or_default()
                 .iter()
-                .map(|line| {
-                    let badge = line.get("badge").filter(|b| b.as_map().is_some());
-                    Line {
-                        id: text_of(Some(line), "id"),
-                        day: text_of(Some(line), "day"),
-                        own: text_of(Some(line), "own"),
-                        counterparts: optional(Some(line), "counterparts"),
-                        badge: badge.map(|b| (text_of(Some(b), "label"), text_of(Some(b), "hint"))),
-                        reversal: optional(Some(line), "reversal"),
-                        planned: text_of(Some(line), "planned") == "true",
-                        project: line
-                            .get("project")
-                            .filter(|p| p.as_map().is_some())
-                            .map(|p| text_of(Some(p), "name")),
-                        description: text_of(Some(line), "description"),
-                        value: money_of(line.get("value")),
-                        actions: text_of(Some(line), "actions"),
-                        locked: optional(Some(line), "locked"),
-                    }
-                })
+                .map(line_of)
                 .collect(),
         });
     Ok(StatementView {
@@ -789,6 +823,89 @@ fn statement_of(tree: &Node) -> Result<StatementView, ApiError> {
         groups,
         ledger,
     })
+}
+
+/// Lê uma linha de lançamento (do extrato e dos parcelamentos).
+fn line_of(line: &Node) -> Line {
+    let badge = line.get("badge").filter(|b| b.as_map().is_some());
+    Line {
+        id: text_of(Some(line), "id"),
+        day: text_of(Some(line), "day"),
+        own: text_of(Some(line), "own"),
+        counterparts: optional(Some(line), "counterparts"),
+        badge: badge.map(|b| Badge {
+            label: text_of(Some(b), "label"),
+            hint: text_of(Some(b), "hint"),
+            mark: match text_of(Some(b), "mark").as_str() {
+                "first" => Mark::First,
+                "last" => Mark::Last,
+                _ => Mark::Middle,
+            },
+        }),
+        reversal: optional(Some(line), "reversal"),
+        planned: text_of(Some(line), "planned") == "true",
+        project: line
+            .get("project")
+            .filter(|p| p.as_map().is_some())
+            .map(|p| text_of(Some(p), "name")),
+        description: text_of(Some(line), "description"),
+        value: money_of(line.get("value")),
+        actions: text_of(Some(line), "actions"),
+        locked: optional(Some(line), "locked"),
+    }
+}
+
+/// `R$ 1.234,56` de um valor em centavos, sem cor de sinal.
+fn plain_money(cents: i64) -> Money {
+    let digits = (cents.abs() / 100).to_string();
+    let mut whole = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            whole.push('.');
+        }
+        whole.push(c);
+    }
+    Money {
+        text: format!("R$\u{a0}{whole},{:02}", cents.abs() % 100),
+        negative: false,
+        zero: cents == 0,
+    }
+}
+
+/// Lê `GET /api/parcelamentos`.
+fn installments_of(tree: &Node) -> Installments {
+    // Entrou: parcelas que começam no mês (selo `first`); saiu: as que terminam nele (selo `last`). Valores absolutos.
+    let (mut entered, mut left) = (0_i64, 0_i64);
+    for line in tree
+        .get("lines")
+        .and_then(Node::as_list)
+        .unwrap_or_default()
+    {
+        let cents = text_of(line.get("value"), "value")
+            .parse::<f64>()
+            .map_or(0, |value| (value.abs() * 100.0).round() as i64);
+        match text_of(line.get("badge"), "mark").as_str() {
+            "first" => entered += cents,
+            "last" => left += cents,
+            _ => {}
+        }
+    }
+    Installments {
+        entered: plain_money(entered),
+        left: plain_money(left),
+        caption: text_of(Some(tree), "caption"),
+        count: text_of(Some(tree), "count"),
+        month_total: money_of(tree.get("monthTotal")),
+        to_pay: money_of(tree.get("toPay")),
+        empty: text_of(Some(tree), "empty"),
+        lines: tree
+            .get("lines")
+            .and_then(Node::as_list)
+            .unwrap_or_default()
+            .iter()
+            .map(line_of)
+            .collect(),
+    }
 }
 
 /// Lê `{"rows": [...]}` do plano de contas.
@@ -847,6 +964,27 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_installments() {
+        let text = r#"{"caption":"Parcelas vigentes em Novembro 2026.","count":2,"monthTotal":{"value":"-300.00","text":"-R$ 300,00"},"toPay":{"value":"-900.00","text":"-R$ 900,00"},
+            "lines":[{"id":"l","day":"10/11/2026","own":"Santander","counterparts":"Despesa > Casa","badge":{"label":"1/3","hint":"Primeira parcela","mark":"first"},"reversal":null,"planned":false,"project":null,"description":"Sofá","value":{"value":"-300.00","text":"-R$ 300,00"},"actions":"all","locked":null}],
+            "empty":"Nenhuma parcela vigente em Novembro 2026."}"#;
+        let tree = json::tree(text).ok().flatten().unwrap_or_default();
+        let view = installments_of(&tree);
+        assert_eq!((view.count.as_str(), view.lines.len()), ("2", 1));
+        assert_eq!(view.month_total.text, "-R$ 300,00");
+        assert_eq!(view.to_pay.text, "-R$ 900,00");
+        assert_eq!(
+            view.lines[0].badge,
+            Some(Badge {
+                label: "1/3".to_owned(),
+                hint: "Primeira parcela".to_owned(),
+                mark: Mark::First
+            })
+        );
+        assert_eq!(view.caption, "Parcelas vigentes em Novembro 2026.");
+    }
+
+    #[test]
     fn reads_the_statement() {
         let text = r#"{"address":"/extrato/x","groups":[{"type":"Banco","accounts":[{"id":"1","name":"Sicoob","href":"/extrato/a","checked":true,"current":false}]}],
             "ledger":{"realized":{"opening":{"value":"1.00","text":"R$ 1,00"},"increases":{"value":"0.00","text":"R$ 0,00"},"decreases":{"value":"-2.50","text":"-R$ 2,50"},"closing":{"value":"-1.50","text":"-R$ 1,50"}},
@@ -861,7 +999,14 @@ mod tests {
         assert!(ledger.realized.increases.zero);
         let line = &ledger.lines[0];
         assert_eq!(line.counterparts, None);
-        assert_eq!(line.badge, Some(("1/3".to_owned(), "Parcela".to_owned())));
+        assert_eq!(
+            line.badge,
+            Some(Badge {
+                label: "1/3".to_owned(),
+                hint: "Parcela".to_owned(),
+                mark: Mark::Middle
+            })
+        );
         assert_eq!(line.project.as_deref(), Some("Casa"));
         assert!(line.planned && line.value.negative && line.actions == "none");
     }
