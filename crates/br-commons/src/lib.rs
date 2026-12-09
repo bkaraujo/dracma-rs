@@ -16,6 +16,7 @@ pub mod cdi;
 pub mod chrono;
 pub mod crypto;
 pub mod debug;
+pub mod gui;
 pub mod inflate;
 pub mod lang;
 pub mod locale;
