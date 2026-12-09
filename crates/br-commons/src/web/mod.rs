@@ -8,8 +8,11 @@
 //! - O modelo de caminho vira segmentos (sem regex): `{nome}` casa um segmento inteiro.
 //! - Sem classpath: [`filter::StaticFiles`] serve recursos embutidos (`include_bytes!`) e/ou um diretório;
 //!   páginas de erro de arquivo vêm do disco.
+//! - `Browser` é um cliente em processo (sem socket) para testes; `Document` monta a página completa.
 //! - Conexões são atendidas por um [`pool::ThreadPool`].
 
+pub mod browser;
+pub mod document;
 pub mod filter;
 pub mod form;
 pub mod pool;
@@ -19,7 +22,10 @@ pub mod response;
 pub mod route;
 pub mod router;
 pub mod server;
+pub mod ui;
 
+pub use browser::{Browser, Page};
+pub use document::Document;
 pub use form::Form;
 pub use problem::ProblemDetail;
 pub use request::WebRequest;
