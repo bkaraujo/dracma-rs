@@ -30,6 +30,7 @@ pub mod parser;
 pub mod pdf;
 pub mod persistence;
 pub mod platform;
+pub mod protocol;
 pub mod result;
 pub mod serializer;
 pub mod sheet;
@@ -37,6 +38,7 @@ pub mod strings;
 pub mod text;
 pub mod threads;
 pub mod tuple;
+pub mod web;
 
 pub use mapper::Mapper;
 pub use parser::Parser;
