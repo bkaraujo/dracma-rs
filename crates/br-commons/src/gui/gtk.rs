@@ -77,6 +77,26 @@ unsafe extern "C" {
     fn gtk_grid_set_column_spacing(grid: Ptr, spacing: c_uint);
     fn gtk_grid_set_column_homogeneous(grid: Ptr, homogeneous: c_int);
     fn gtk_button_set_label(button: Ptr, label: *const c_char);
+    fn gtk_entry_new() -> Ptr;
+    fn gtk_editable_get_text(editable: Ptr) -> *const c_char;
+    fn gtk_editable_set_text(editable: Ptr, text: *const c_char);
+    fn gtk_entry_set_placeholder_text(entry: Ptr, text: *const c_char);
+    fn gtk_widget_grab_focus(widget: Ptr) -> c_int;
+    fn gtk_widget_set_sensitive(widget: Ptr, sensitive: c_int);
+    fn gtk_drop_down_new_from_strings(strings: *const *const c_char) -> Ptr;
+    fn gtk_drop_down_get_selected(dropdown: Ptr) -> c_uint;
+    fn gtk_drop_down_set_selected(dropdown: Ptr, position: c_uint);
+    fn gtk_drop_down_set_enable_search(dropdown: Ptr, enable: c_int);
+    fn gtk_drop_down_set_expression(dropdown: Ptr, expression: Ptr);
+    fn gtk_string_object_get_type() -> usize;
+    fn gtk_property_expression_new(
+        this_type: usize,
+        expression: Ptr,
+        property: *const c_char,
+    ) -> Ptr;
+    fn gtk_scrolled_window_get_vadjustment(window: Ptr) -> Ptr;
+    fn gtk_adjustment_get_value(adjustment: Ptr) -> c_double;
+    fn gtk_adjustment_set_value(adjustment: Ptr, value: c_double);
     fn gtk_button_get_child(button: Ptr) -> Ptr;
     fn gtk_button_set_has_frame(button: Ptr, has_frame: c_int);
     fn gtk_scrolled_window_new() -> Ptr;
@@ -354,6 +374,119 @@ impl Widget {
         let value = text(value);
         // SAFETY: `self` é um botão vivo; o GTK copia o texto.
         unsafe { gtk_button_set_label(self.0, value.as_ptr()) };
+    }
+
+    /// Campo de texto de uma linha.
+    pub fn entry(placeholder: &str) -> Self {
+        let placeholder = text(placeholder);
+        // SAFETY: cria o widget; o GTK copia o texto.
+        unsafe {
+            let entry = gtk_entry_new();
+            gtk_entry_set_placeholder_text(entry, placeholder.as_ptr());
+            Self(entry)
+        }
+    }
+
+    /// O texto de um campo (`entry`).
+    pub fn entry_text(self) -> String {
+        // SAFETY: `self` é um campo vivo; o texto devolvido pertence ao campo e é copiado antes de qualquer outra chamada.
+        unsafe {
+            let raw = gtk_editable_get_text(self.0);
+            if raw.is_null() {
+                return String::new();
+            }
+            std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned()
+        }
+    }
+
+    /// Troca o texto de um campo.
+    pub fn set_entry_text(self, value: &str) {
+        let value = text(value);
+        // SAFETY: `self` é um campo vivo; o GTK copia o texto.
+        unsafe { gtk_editable_set_text(self.0, value.as_ptr()) };
+    }
+
+    /// Chama `f` a cada mudança do texto do campo.
+    pub fn on_changed(self, f: impl Fn() + 'static) {
+        // SAFETY: `on_signal` tem a assinatura de `changed` (instância, user_data); o box é liberado pelo GObject.
+        unsafe {
+            let handler = std::mem::transmute::<
+                unsafe extern "C" fn(Ptr, Ptr),
+                unsafe extern "C" fn(),
+            >(on_signal);
+            connect::<Click>(self.0, "changed", handler, Box::new(f));
+        }
+    }
+
+    /// Chama `f` quando o usuário aperta Enter no campo.
+    pub fn on_activate(self, f: impl Fn() + 'static) {
+        // SAFETY: `on_signal` tem a assinatura de `activate` (instância, user_data); o box é liberado pelo GObject.
+        unsafe {
+            let handler = std::mem::transmute::<
+                unsafe extern "C" fn(Ptr, Ptr),
+                unsafe extern "C" fn(),
+            >(on_signal);
+            connect::<Click>(self.0, "activate", handler, Box::new(f));
+        }
+    }
+
+    /// Lista suspensa de `items`, com busca ao digitar. Nada fica selecionado além do primeiro item.
+    pub fn dropdown(items: &[String]) -> Self {
+        let owned: Vec<CString> = items.iter().map(|item| text(item)).collect();
+        let mut pointers: Vec<*const c_char> = owned.iter().map(|item| item.as_ptr()).collect();
+        pointers.push(ptr::null());
+        // SAFETY: o vetor é terminado em nulo e as strings vivem durante a chamada (o GTK copia); a expressão de propriedade
+        // `string` do `GtkStringObject` é o que a busca por digitação compara; o dropdown fica dono da expressão.
+        unsafe {
+            let dropdown = gtk_drop_down_new_from_strings(pointers.as_ptr());
+            let expression = gtk_property_expression_new(
+                gtk_string_object_get_type(),
+                ptr::null_mut(),
+                c"string".as_ptr(),
+            );
+            gtk_drop_down_set_expression(dropdown, expression);
+            gtk_drop_down_set_enable_search(dropdown, 1);
+            Self(dropdown)
+        }
+    }
+
+    /// Posição escolhida de uma lista suspensa (`None` se nada estiver escolhido).
+    pub fn selected(self) -> Option<usize> {
+        // SAFETY: `self` é uma lista suspensa viva.
+        let position = unsafe { gtk_drop_down_get_selected(self.0) };
+        (position != c_uint::MAX).then_some(position as usize)
+    }
+
+    /// Escolhe a posição de uma lista suspensa.
+    pub fn set_selected(self, position: usize) {
+        // SAFETY: `self` é uma lista suspensa viva; posição fora da lista deixa a escolha vazia.
+        unsafe {
+            gtk_drop_down_set_selected(self.0, c_uint::try_from(position).unwrap_or(c_uint::MAX))
+        };
+    }
+
+    /// Leva o foco do teclado a este widget (só vale com o widget já na tela).
+    pub fn grab_focus(self) {
+        // SAFETY: widget vivo.
+        unsafe { gtk_widget_grab_focus(self.0) };
+    }
+
+    /// Habilita ou desabilita o widget (desabilitado não recebe cliques e aparece esmaecido).
+    pub fn set_sensitive(self, sensitive: bool) {
+        // SAFETY: widget vivo.
+        unsafe { gtk_widget_set_sensitive(self.0, c_int::from(sensitive)) };
+    }
+
+    /// A posição da rolagem vertical de uma área rolável, em px.
+    pub fn scroll_position(self) -> f64 {
+        // SAFETY: `self` é uma área rolável viva (só `scrolled` as cria); o ajuste pertence a ela.
+        unsafe { gtk_adjustment_get_value(gtk_scrolled_window_get_vadjustment(self.0)) }
+    }
+
+    /// Leva a rolagem vertical de uma área rolável a `position` px (limitada ao que o conteúdo permite).
+    pub fn set_scroll_position(self, position: f64) {
+        // SAFETY: idem.
+        unsafe { gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(self.0), position) };
     }
 
     /// Área rolável vertical (sem rolagem horizontal) com `child` dentro.
@@ -688,6 +821,17 @@ pub fn every(interval_ms: u32, tick: impl FnMut() -> bool + 'static) {
             Some(drop_source_box::<Tick>),
         )
     };
+}
+
+/// Chama `run` uma única vez, daqui a `delay_ms`, na thread principal.
+pub fn after(delay_ms: u32, run: impl FnOnce() + 'static) {
+    let mut run = Some(run);
+    every(delay_ms, move || {
+        if let Some(run) = run.take() {
+            run();
+        }
+        false
+    });
 }
 
 /// Inicia o aplicativo `app_id` e bloqueia até a última janela fechar. `activate` monta a interface.
