@@ -52,9 +52,29 @@ unsafe extern "C" {
     fn gtk_label_new(text: *const c_char) -> Ptr;
     fn gtk_label_set_text(label: Ptr, text: *const c_char);
     fn gtk_label_set_xalign(label: Ptr, xalign: c_float);
+    fn gtk_editable_set_alignment(editable: Ptr, xalign: c_float);
     fn gtk_label_set_wrap(label: Ptr, wrap: c_int);
     fn gtk_label_set_selectable(label: Ptr, selectable: c_int);
     fn gtk_button_new_with_label(label: *const c_char) -> Ptr;
+    fn gtk_editable_set_editable(editable: Ptr, editable_flag: c_int);
+    fn gtk_editable_set_width_chars(editable: Ptr, n_chars: c_int);
+    fn gtk_editable_set_max_width_chars(editable: Ptr, n_chars: c_int);
+    fn gtk_text_view_new() -> Ptr;
+    fn gtk_text_view_get_buffer(view: Ptr) -> Ptr;
+    fn gtk_text_view_set_editable(view: Ptr, setting: c_int);
+    fn gtk_text_view_set_wrap_mode(view: Ptr, mode: c_int);
+    fn gtk_text_buffer_set_text(buffer: Ptr, text: *const c_char, len: c_int);
+    fn gtk_text_buffer_get_bounds(buffer: Ptr, start: *mut c_void, end: *mut c_void);
+    fn gtk_text_buffer_get_text(
+        buffer: Ptr,
+        start: *const c_void,
+        end: *const c_void,
+        include_hidden: c_int,
+    ) -> *mut c_char;
+    fn g_free(memory: *mut c_void);
+    fn gtk_check_button_new_with_label(label: *const c_char) -> Ptr;
+    fn gtk_check_button_get_active(button: Ptr) -> c_int;
+    fn gtk_check_button_set_active(button: Ptr, active: c_int);
     fn g_bytes_new(data: *const c_void, size: usize) -> Ptr;
     fn g_bytes_unref(bytes: Ptr);
     fn g_error_free(error: Ptr);
@@ -98,10 +118,14 @@ unsafe extern "C" {
     fn gtk_adjustment_get_value(adjustment: Ptr) -> c_double;
     fn gtk_adjustment_set_value(adjustment: Ptr, value: c_double);
     fn gtk_button_get_child(button: Ptr) -> Ptr;
+    fn gtk_button_get_type() -> c_ulong;
+    fn gtk_label_get_type() -> c_ulong;
+    fn g_type_check_instance_is_a(instance: Ptr, iface_type: c_ulong) -> c_int;
     fn gtk_button_set_has_frame(button: Ptr, has_frame: c_int);
     fn gtk_scrolled_window_new() -> Ptr;
     fn gtk_scrolled_window_set_child(window: Ptr, child: Ptr);
     fn gtk_scrolled_window_set_policy(window: Ptr, horizontal: c_int, vertical: c_int);
+    fn gtk_scrolled_window_set_overlay_scrolling(window: Ptr, overlay: c_int);
 
     fn gtk_widget_add_css_class(widget: Ptr, class: *const c_char);
     fn gtk_widget_remove_css_class(widget: Ptr, class: *const c_char);
@@ -126,12 +150,18 @@ unsafe extern "C" {
     fn gsk_render_node_unref(node: Ptr);
     fn gdk_texture_save_to_png(texture: Ptr, filename: *const c_char) -> c_int;
     fn gtk_event_controller_key_new() -> Ptr;
+    fn gtk_gesture_click_new() -> Ptr;
     fn g_object_get(object: Ptr, first_property: *const c_char, ...);
     fn g_object_set(object: Ptr, first_property: *const c_char, ...);
     fn gtk_settings_get_default() -> Ptr;
     fn gtk_css_provider_new() -> Ptr;
     fn gtk_css_provider_load_from_string(provider: Ptr, css: *const c_char);
+    fn gtk_window_is_maximized(window: Ptr) -> c_int;
+    fn gtk_window_maximize(window: Ptr);
     fn gdk_display_get_default() -> Ptr;
+    fn gdk_display_get_monitors(display: Ptr) -> Ptr;
+    fn g_list_model_get_item(list: Ptr, position: c_uint) -> Ptr;
+    fn gdk_monitor_get_geometry(monitor: Ptr, geometry: *mut [c_int; 4]);
     fn gtk_style_context_add_provider_for_display(display: Ptr, provider: Ptr, priority: c_uint);
 }
 
@@ -199,6 +229,8 @@ pub mod key {
     pub const LEFT: u32 = 0xff51;
     /// `→`.
     pub const RIGHT: u32 = 0xff53;
+    /// `Esc`.
+    pub const ESCAPE: u32 = 0xff1b;
     /// `F5`.
     pub const F5: u32 = 0xffc2;
 }
@@ -210,6 +242,7 @@ pub struct Widget(Ptr);
 type Click = Box<dyn Fn()>;
 type KeyPress = Box<dyn Fn(u32, Modifiers) -> bool>;
 type Tick = Box<dyn FnMut() -> bool>;
+type Close = Box<dyn Fn(i32, i32, bool)>;
 
 /// Roda `f` sem deixar um pânico atravessar a fronteira C.
 fn guarded<T: Default>(what: &str, f: impl FnOnce() -> T) -> T {
@@ -225,6 +258,24 @@ unsafe extern "C" fn on_signal(_instance: Ptr, data: Ptr) {
     guarded("sinal", callback);
 }
 
+unsafe extern "C" fn on_notify(_instance: Ptr, _pspec: Ptr, data: Ptr) {
+    // SAFETY: `data` é o `Box<Click>` entregue em `connect`, vivo até `drop_signal_box`.
+    let callback = unsafe { &*data.cast::<Click>() };
+    guarded("notificação", callback);
+}
+
+unsafe extern "C" fn on_released(
+    _gesture: Ptr,
+    _presses: c_int,
+    _x: c_double,
+    _y: c_double,
+    data: Ptr,
+) {
+    // SAFETY: `data` é o `Box<Click>` entregue em `on_press`, vivo até `drop_signal_box`.
+    let callback = unsafe { &*data.cast::<Click>() };
+    guarded("clique", callback);
+}
+
 unsafe extern "C" fn on_key(
     _controller: Ptr,
     keyval: c_uint,
@@ -235,6 +286,22 @@ unsafe extern "C" fn on_key(
     // SAFETY: `data` é o `Box<KeyPress>` entregue em `on_key_press`.
     let callback = unsafe { &*data.cast::<KeyPress>() };
     c_int::from(guarded("tecla", || callback(keyval, Modifiers(state))))
+}
+
+unsafe extern "C" fn on_close(window: Ptr, data: Ptr) -> c_int {
+    // SAFETY: `data` é o `Box<Close>` entregue em `on_close`; `window` é a janela que fecha.
+    let callback = unsafe { &*data.cast::<Close>() };
+    // SAFETY: janela viva durante o sinal.
+    let (width, height, maximized) = unsafe {
+        (
+            gtk_widget_get_width(window),
+            gtk_widget_get_height(window),
+            gtk_window_is_maximized(window) != 0,
+        )
+    };
+    guarded("fechamento", || callback(width, height, maximized));
+    // 0: deixa o fechamento seguir.
+    0
 }
 
 unsafe extern "C" fn on_tick(data: Ptr) -> c_int {
@@ -311,6 +378,106 @@ impl Widget {
             connect::<Click>(button, "clicked", handler, Box::new(on_click));
         }
         Self(button)
+    }
+
+    /// Campo editável ou só de leitura (`entry`).
+    pub fn set_editable(self, editable: bool) {
+        // SAFETY: `self` é um campo vivo.
+        unsafe { gtk_editable_set_editable(self.0, c_int::from(editable)) };
+    }
+
+    /// Alinha o texto do campo (`entry`): 0 à esquerda, 0,5 no centro, 1 à direita.
+    #[must_use]
+    pub fn align_text(self, xalign: f32) -> Self {
+        // SAFETY: `self` é um campo vivo.
+        unsafe { gtk_editable_set_alignment(self.0, xalign) };
+        self
+    }
+
+    /// Largura natural do campo, em caracteres (o campo cresce se o pai der mais espaço).
+    pub fn chars(self, n: i32) -> Self {
+        // SAFETY: `self` é um campo vivo.
+        unsafe {
+            gtk_editable_set_width_chars(self.0, n);
+            gtk_editable_set_max_width_chars(self.0, n);
+        }
+        self
+    }
+
+    /// Área de texto de várias linhas, com quebra por palavra.
+    pub fn textarea() -> Self {
+        // SAFETY: cria o widget; modo de quebra 2 = `GTK_WRAP_WORD`.
+        unsafe {
+            let view = gtk_text_view_new();
+            gtk_text_view_set_wrap_mode(view, 2);
+            Self(view)
+        }
+    }
+
+    /// O texto de uma área de texto ([`Widget::textarea`]).
+    pub fn area_text(self) -> String {
+        // `GtkTextIter` é uma estrutura opaca de 80 bytes; dois blocos alinhados bastam para recebê-los.
+        let mut start = [0_u64; 16];
+        let mut end = [0_u64; 16];
+        // SAFETY: `self` é uma área de texto viva; os iteradores têm espaço de sobra e o GTK os preenche; o texto devolvido é
+        // nosso (liberado com `g_free` depois da cópia).
+        unsafe {
+            let buffer = gtk_text_view_get_buffer(self.0);
+            gtk_text_buffer_get_bounds(buffer, start.as_mut_ptr().cast(), end.as_mut_ptr().cast());
+            let raw =
+                gtk_text_buffer_get_text(buffer, start.as_ptr().cast(), end.as_ptr().cast(), 1);
+            if raw.is_null() {
+                return String::new();
+            }
+            let copy = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
+            g_free(raw.cast());
+            copy
+        }
+    }
+
+    /// Troca o texto de uma área de texto.
+    pub fn set_area_text(self, value: &str) {
+        let value = text(value);
+        // SAFETY: `self` é uma área de texto viva; o GTK copia o texto (-1 = até o nulo).
+        unsafe { gtk_text_buffer_set_text(gtk_text_view_get_buffer(self.0), value.as_ptr(), -1) };
+    }
+
+    /// Área de texto editável ou só de leitura.
+    pub fn set_area_editable(self, editable: bool) {
+        // SAFETY: `self` é uma área de texto viva.
+        unsafe { gtk_text_view_set_editable(self.0, c_int::from(editable)) };
+    }
+
+    /// Caixa de seleção com `label`, marcada se `active`; `on_toggle` roda a cada mudança (do usuário ou de [`Widget::set_checked`]).
+    pub fn check(label: &str, active: bool, on_toggle: impl Fn() + 'static) -> Self {
+        let label = text(label);
+        // SAFETY: `label` vive durante a chamada.
+        let check = unsafe {
+            let check = gtk_check_button_new_with_label(label.as_ptr());
+            gtk_check_button_set_active(check, c_int::from(active));
+            check
+        };
+        // SAFETY: `on_signal` tem a assinatura de `toggled` (instância, user_data); o box é liberado pelo GObject.
+        unsafe {
+            let handler = std::mem::transmute::<
+                unsafe extern "C" fn(Ptr, Ptr),
+                unsafe extern "C" fn(),
+            >(on_signal);
+            connect::<Click>(check, "toggled", handler, Box::new(on_toggle));
+        }
+        Self(check)
+    }
+
+    /// A caixa de seleção está marcada?
+    pub fn checked(self) -> bool {
+        // SAFETY: `self.0` é uma caixa de seleção viva (só se obtém por [`Widget::check`]).
+        unsafe { gtk_check_button_get_active(self.0) != 0 }
+    }
+
+    /// Marca ou desmarca a caixa de seleção (dispara `on_toggle`).
+    pub fn set_checked(self, active: bool) {
+        // SAFETY: como em [`Widget::checked`].
+        unsafe { gtk_check_button_set_active(self.0, c_int::from(active)) };
     }
 
     /// Imagem (PNG, JPEG...) desenhada com `size` px de lado, ou `None` se os bytes não forem uma imagem que o GTK leia.
@@ -450,6 +617,18 @@ impl Widget {
         }
     }
 
+    /// Chama `f` quando a escolha da lista suspensa muda (pelo usuário ou por [`Widget::set_selected`]).
+    pub fn on_selected(self, f: impl Fn() + 'static) {
+        // SAFETY: `on_notify` tem a assinatura de `notify::selected` (instância, pspec, user_data); o box é liberado pelo GObject.
+        unsafe {
+            let handler = std::mem::transmute::<
+                unsafe extern "C" fn(Ptr, Ptr, Ptr),
+                unsafe extern "C" fn(),
+            >(on_notify);
+            connect::<Click>(self.0, "notify::selected", handler, Box::new(f));
+        }
+    }
+
     /// Posição escolhida de uma lista suspensa (`None` se nada estiver escolhido).
     pub fn selected(self) -> Option<usize> {
         // SAFETY: `self` é uma lista suspensa viva.
@@ -499,6 +678,20 @@ impl Widget {
             gtk_scrolled_window_set_child(scroll, child.0);
         }
         Self(scroll)
+    }
+
+    /// Área rolável vertical com a barra de rolagem sempre visível (não some quando o mouse sai), como a das listas da web.
+    pub fn scrolled_bar(child: Self) -> Self {
+        let scroll = Self::scrolled(child);
+        // SAFETY: `scroll.0` é uma área rolável viva.
+        unsafe { gtk_scrolled_window_set_overlay_scrolling(scroll.0, 0) };
+        scroll
+    }
+
+    /// Liga (`true`) ou desliga (`false`) a rolagem vertical de uma área rolável: desligada, o conteúdo ocupa a altura dada.
+    pub fn set_vertical_scroll(self, automatic: bool) {
+        // SAFETY: `self` é uma área rolável viva; política 2 = NEVER, 1 = AUTOMATIC.
+        unsafe { gtk_scrolled_window_set_policy(self.0, 2, if automatic { 1 } else { 2 }) };
     }
 
     /// Acrescenta `child` ao fim desta caixa.
@@ -551,18 +744,39 @@ impl Widget {
         self
     }
 
-    /// Alinha à esquerda o texto de um botão (o padrão do GTK é centralizado) e o faz ocupar a largura do botão.
+    /// Alinha à esquerda o texto de um botão (o padrão do GTK é centralizado) e o faz ocupar a largura do botão; num rótulo,
+    /// alinha o texto e o próprio rótulo à esquerda; em outro widget, não faz nada.
     #[must_use]
     pub fn left(self) -> Self {
-        // SAFETY: `self` é um botão vivo; o filho de um botão com texto é um `GtkLabel`.
+        // SAFETY: `self` é um widget vivo; só se pede o filho de um botão (cujo filho com texto é um `GtkLabel`) e só se
+        // alinha o texto de um `GtkLabel`, depois de checar o tipo.
         unsafe {
-            let child = gtk_button_get_child(self.0);
-            if !child.is_null() {
-                gtk_label_set_xalign(child, 0.0);
-                gtk_widget_set_hexpand(child, 1);
+            if g_type_check_instance_is_a(self.0, gtk_button_get_type()) != 0 {
+                let child = gtk_button_get_child(self.0);
+                if !child.is_null() {
+                    gtk_label_set_xalign(child, 0.0);
+                    gtk_widget_set_hexpand(child, 1);
+                }
+            } else if g_type_check_instance_is_a(self.0, gtk_label_get_type()) != 0 {
+                gtk_label_set_xalign(self.0, 0.0);
+                gtk_widget_set_halign(self.0, 1);
             }
         }
         self
+    }
+
+    /// Chama `f` quando o botão primário é solto sobre o widget (clique na área toda). Botões filhos tratam o próprio clique.
+    pub fn on_press(self, f: impl Fn() + 'static) {
+        // SAFETY: o gesto é novo; `on_released` tem a assinatura de `released`; o box é liberado pelo GObject.
+        unsafe {
+            let gesture = gtk_gesture_click_new();
+            let raw = std::mem::transmute::<
+                unsafe extern "C" fn(Ptr, c_int, c_double, c_double, Ptr),
+                unsafe extern "C" fn(),
+            >(on_released);
+            connect::<Click>(gesture, "released", raw, Box::new(f));
+            gtk_widget_add_controller(self.0, gesture);
+        }
     }
 
     /// Botão sem moldura (a aparência vem do CSS).
@@ -667,6 +881,25 @@ impl Window {
         }
     }
 
+    /// Chama `handler(largura, altura, maximizada)` quando a janela vai fechar; o fechamento segue normalmente.
+    pub fn on_close(self, handler: impl Fn(i32, i32, bool) + 'static) {
+        let raw = unsafe {
+            // SAFETY: `on_close` tem a assinatura de `close-request`.
+            std::mem::transmute::<unsafe extern "C" fn(Ptr, Ptr) -> c_int, unsafe extern "C" fn()>(
+                on_close,
+            )
+        };
+        let handler: Close = Box::new(handler);
+        // SAFETY: janela viva; o box é liberado pelo GObject.
+        unsafe { connect::<Close>(self.0, "close-request", raw, handler) };
+    }
+
+    /// Abre a janela maximizada (chamar antes de [`present`](Self::present)).
+    pub fn maximize(self) {
+        // SAFETY: janela viva.
+        unsafe { gtk_window_maximize(self.0) };
+    }
+
     /// Renderiza a janela, como está na tela, e grava em `path` (PNG). Serve a conferência visual sem ferramenta externa.
     ///
     /// Só funciona com a janela já desenhada (depois de [`present`](Self::present) e de algumas voltas do laço).
@@ -721,6 +954,26 @@ impl Application {
             gtk_window_set_default_size(window, width, height);
             Window(window)
         }
+    }
+}
+
+/// Tamanho lógico (largura, altura) do primeiro monitor, em px do GTK (já dividido pela escala); `None` sem monitor.
+pub fn monitor_size() -> Option<(i32, i32)> {
+    // SAFETY: o display padrão existe depois de `gtk_init`/`activate`; o modelo de monitores pertence ao display e o item
+    // devolvido é uma referência nova, liberada aqui.
+    unsafe {
+        let display = gdk_display_get_default();
+        if display.is_null() {
+            return None;
+        }
+        let monitor = g_list_model_get_item(gdk_display_get_monitors(display), 0);
+        if monitor.is_null() {
+            return None;
+        }
+        let mut area = [0; 4];
+        gdk_monitor_get_geometry(monitor, &raw mut area);
+        g_object_unref(monitor);
+        Some((area[2], area[3])).filter(|&(w, h)| w > 0 && h > 0)
     }
 }
 

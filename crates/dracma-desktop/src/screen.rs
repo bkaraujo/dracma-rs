@@ -36,6 +36,29 @@ impl Screen {
         Self::Import,
     ];
 
+    /// Nome estável da tela no arquivo de configuração.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Accounts => "accounts",
+            Self::Statement => "statement",
+            Self::Installments => "installments",
+            Self::Budget => "budget",
+            Self::Projects => "projects",
+            Self::Evolution => "evolution",
+            Self::NetWorth => "networth",
+            Self::Import => "import",
+            Self::Settings => "settings",
+        }
+    }
+
+    /// A tela de um nome guardado por [`key`](Self::key).
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::MENU
+            .into_iter()
+            .chain([Self::Settings])
+            .find(|screen| screen.key() == key)
+    }
+
     /// Nome no menu e no título (`forms.screen.*`).
     pub fn label(self) -> &'static str {
         match self {

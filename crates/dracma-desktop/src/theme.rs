@@ -65,13 +65,13 @@ impl Theme {
         env::var("DRACMA_THEME")
             .ok()
             .and_then(|value| Self::parse(&value))
-            .or_else(|| prefs::read("theme").and_then(|text| Self::parse(&text)))
+            .or_else(|| prefs::read("ui.theme").and_then(|text| Self::parse(&text)))
             .unwrap_or(Self::System)
     }
 
     /// Guarda a escolha.
     pub fn save(self) {
-        prefs::write("theme", self.name());
+        prefs::write("ui.theme", self.name());
     }
 }
 

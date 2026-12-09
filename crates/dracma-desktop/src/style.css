@@ -1,7 +1,7 @@
 /* As cores nomeadas (@bg, @card, @text...) vêm de theme::palette, escrita antes deste arquivo. */
 
 window, popover { font-family: "Inter Variable", Inter, sans-serif; }
-window { background: @bg; font-size: 13px; }
+window { background: @bg; font-size: 15px; }
 /* O conteúdo leva as cores do tema; a barra de título também, senão o título herda a cor errada do tema GTK. */
 .dr-app { background: @bg; color: @text; }
 headerbar, .titlebar { background: @bg; color: @text; border-bottom: 1px solid @line; box-shadow: none; }
@@ -9,7 +9,7 @@ headerbar windowcontrols button { color: @text; background: alpha(@text, 0.08); 
 
 .dr-sidebar { padding: 4px 8px 8px 8px; }
 .dr-sidebar label, .dr-sidebar button label { color: @text; }
-.dr-sidebar .dr-period-label label { color: @side_fg; font-weight: 600; }
+.dr-period-label label { color: @text; font-weight: 600; }
 .dr-sidebar .dr-row.dr-selected label { color: @side_fg; }
 .dr-sidebar .dr-theme button label { color: @muted; }
 .dr-sidebar .dr-theme button.dr-on label { color: @accent; }
@@ -20,29 +20,29 @@ headerbar windowcontrols button { color: @text; background: alpha(@text, 0.08); 
 .dr-row:hover { background: alpha(@accent, 0.08); }
 .dr-row.dr-selected { background: @soft; color: @accent; font-weight: 600; }
 .dr-row label { font-weight: inherit; }
-.dr-server { font-size: 11px; color: @muted; opacity: 0.8; padding: 6px 10px 0 10px; }
+.dr-server { font-size: 12px; color: @muted; opacity: 0.8; padding: 6px 10px 0 10px; }
 
 .dr-page { background: @card; border-radius: 12px; margin: 8px 8px 8px 0; border: 1px solid @line; }
 .dr-page-head { padding: 12px 18px; border-bottom: 1px solid @line; }
-.dr-title { font-weight: 700; font-size: 16px; }
-.dr-period { background: @soft; border-radius: 999px; padding: 2px; margin: 0 0 10px 0; }
+.dr-title { font-weight: 700; font-size: 22px; }
+.dr-period { background: @soft; border-radius: 999px; padding: 2px; }
 .dr-period .dr-period-label { min-width: 0; padding: 0 8px; }
 .dr-period button { border-radius: 999px; min-width: 28px; min-height: 28px; padding: 0; border: none; box-shadow: none; background: none; color: @muted; }
 .dr-period button:hover { background: @card; color: @accent; }
 
-.dr-content { padding: 16px 18px; }
+.dr-content { padding: 20px 24px; }
 .dr-muted { color: @muted; }
-.dr-small { font-size: 12px; }
+.dr-small { font-size: 13px; }
 .dr-group { font-weight: 600; }
 .dr-frozen { color: @muted; font-style: italic; }
 .dr-account { padding: 8px 4px; border-bottom: 1px solid @line; }
-.dr-chip { border: 1px solid @line; border-radius: 6px; padding: 0 6px; font-size: 11px; color: @muted; }
+.dr-chip { border: 1px solid @line; border-radius: 6px; padding: 0 6px; font-size: 12px; color: @muted; }
 
 .dr-banner { background: @danger_soft; border: 1px solid alpha(@danger, 0.4); border-radius: 10px; padding: 12px 14px; }
 .dr-banner .dr-banner-title { color: @danger; font-weight: 700; }
 .dr-primary { background: @accent; color: @accent_text; border: none; box-shadow: none; border-radius: 8px; padding: 6px 14px; }
 .dr-primary:hover { background: @accent_hover; }
-.dr-footer { padding: 6px 18px; font-size: 12px; color: @muted; border-top: 1px solid @line; }
+.dr-footer { padding: 6px 18px; font-size: 13px; color: @muted; border-top: 1px solid @line; }
 
 /* O seletor de tema, como o `.dr-theme` da web: o botão do tema escolhido fica em destaque. */
 .dr-theme { background: @soft; border-radius: 999px; padding: 2px; }
@@ -71,13 +71,13 @@ headerbar windowcontrols button { color: @text; background: alpha(@text, 0.08); 
 /* Barra lateral: seleção, hover e botões vêm das cores `side_*` do tema (véu claro no azul escuro; verde suave no claro). */
 .dr-sidebar .dr-row:hover { background: @side_hover; }
 .dr-sidebar .dr-row.dr-selected { background: @side_sel_bg; }
-.dr-sidebar .dr-period, .dr-sidebar .dr-theme { background: @side_pill; }
-.dr-sidebar .dr-period button:hover { background: @side_btn_hover; }
+.dr-sidebar .dr-theme { background: @side_pill; }
+
 
 /* Plano de contas: filtro, árvore, ações por linha. */
 .dr-filter, .dr-dialog entry, .dr-settings entry { background: alpha(@text, 0.06); color: @text; border: 1px solid @line; box-shadow: none; border-radius: 8px; padding: 6px 10px; min-height: 0; }
 .dr-filter { margin-bottom: 10px; }
-.dr-tree { border-top: 1px solid @line; }
+
 .dr-account { padding: 2px 4px; border-bottom: 1px solid @line; border-radius: 0; }
 .dr-account:hover { background: alpha(@accent, 0.06); }
 .dr-account-name { border: none; box-shadow: none; background: none; color: @text; padding: 6px 4px; min-height: 0; }
@@ -94,7 +94,7 @@ headerbar windowcontrols button { color: @text; background: alpha(@text, 0.08); 
 .dr-danger-icon:hover label { color: @danger; }
 
 /* Janelas: campos, erros, botão destrutivo. */
-.dr-field-label { font-size: 12px; font-weight: 600; color: @muted; }
+.dr-field-label { font-size: 13px; font-weight: 600; color: @muted; }
 .dr-dialog label.dr-error, .dr-error { color: @danger; font-size: 12px; }
 .dr-dialog dropdown > button { background: alpha(@text, 0.06); color: @text; border: 1px solid @line; box-shadow: none; border-radius: 8px; padding: 4px 10px; min-height: 0; }
 .dr-dialog dropdown > button label { color: @text; }
@@ -123,3 +123,46 @@ headerbar windowcontrols button { color: @text; background: alpha(@text, 0.08); 
 .dr-tab:hover label { color: @text; }
 .dr-tab.dr-on { border-bottom-color: @accent; }
 .dr-tab.dr-on label { color: @accent; }
+
+/* Extrato. */
+.dr-card { background: alpha(@text, 0.045); border: none; border-radius: 12px; padding: 16px 20px; }
+.dr-statement-type { font-weight: 700; font-size: 13px; color: @muted; margin-top: 4px; }
+.dr-statement-type label, label.dr-statement-type { color: @muted; }
+.dr-picks checkbutton { min-height: 0; padding: 0; }
+
+.dr-line-head { padding: 10px 0; border-bottom: 1px solid alpha(@text, 0.25); }
+.dr-line-head label { color: @muted; font-size: 12px; font-weight: 700; letter-spacing: 0.5px; }
+.dr-line { padding: 12px 0; border-bottom: 1px solid alpha(@text, 0.08); }
+.dr-planned { opacity: 0.7; }
+.dr-clickable:hover { background: alpha(@text, 0.05); }
+.dr-amount { font-weight: 600; }
+.dr-neg, label.dr-neg { color: @danger; }
+.dr-pos, label.dr-pos { color: @accent; }
+.dr-entry-title { font-size: 18px; font-weight: 700; }
+.dr-card entry, .dr-content entry { background: alpha(@text, 0.06); color: @text; border: 1px solid @line; box-shadow: none; border-radius: 6px; padding: 4px 8px; min-height: 0; }
+.dr-card dropdown > button { background: alpha(@text, 0.06); color: @text; border: 1px solid @line; box-shadow: none; border-radius: 6px; padding: 2px 8px; min-height: 0; }
+.dr-card dropdown > button label { color: @text; }
+.dr-note textview, .dr-note textview text { background: alpha(@text, 0.06); color: @text; min-height: 140px; padding: 6px; }
+.dr-card checkbutton label { color: @text; }
+
+/* Detalhe do lançamento em leitura: valores como texto, não como campos. */
+.dr-readonly entry { background: none; border-color: transparent; padding-left: 0; }
+.dr-readonly dropdown > button { background: none; border-color: transparent; padding-left: 0; }
+.dr-readonly dropdown arrow { opacity: 0; }
+.dr-readonly checkbutton check { opacity: 1; }
+.dr-section { margin-top: 18px; }
+/* Detalhe do lançamento: como na web, cartões de fundo levemente mais claro, sem moldura, com bastante respiro. */
+.dr-card { background: alpha(@text, 0.045); border: none; border-radius: 12px; padding: 16px 20px; }
+.dr-card .dr-field-label { color: @text; font-weight: 700; font-size: 15px; margin-bottom: 10px; }
+.dr-card .dr-line-head { border-bottom: 1px solid alpha(@text, 0.25); padding: 10px 0; }
+.dr-card .dr-line-head label { font-size: 12px; letter-spacing: 0.5px; }
+.dr-card .dr-line { padding: 14px 0; border-bottom: 1px solid alpha(@text, 0.08); }
+.dr-fact label { font-weight: 600; }
+.dr-fact label.dr-muted { font-weight: 400; }
+.dr-settings { background: alpha(@text, 0.045); border-radius: 12px; padding: 16px 20px; }
+.dr-statement-type { margin-top: 10px; }
+
+/* Barras de rolagem dos painéis (extrato): finas e sempre visíveis, como na web. */
+scrolledwindow scrollbar.vertical { background: alpha(@text, 0.06); min-width: 10px; }
+scrolledwindow scrollbar.vertical slider { background: alpha(@text, 0.35); min-width: 6px; border-radius: 6px; margin: 2px; }
+scrolledwindow scrollbar.vertical slider:hover { background: alpha(@text, 0.55); }
