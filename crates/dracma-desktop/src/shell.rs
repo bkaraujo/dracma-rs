@@ -4,16 +4,18 @@
 //! trabalho; o resultado volta por um canal que um temporizador do laço principal recolhe. Cada carga leva um número de geração:
 //! resposta de uma geração antiga (o usuário já trocou de tela) é descartada.
 
-use crate::api::{Account, Api, ApiError};
+use crate::accounts::AccountsView;
+use crate::api::{Api, ApiError, Level};
 use crate::config::Config;
 use crate::screen::Screen;
+use crate::settings;
 use crate::theme::{self, Theme};
 use br_commons::chrono::{self, YearMonth};
 use br_commons::gui::gtk::{self, Align, Application, Modifiers, Stylesheet, Widget, key};
 use br_commons::locale::Locale;
 use br_commons::locale::formats::Formats;
-use br_commons::{info, threads, warn};
-use std::cell::Cell;
+use br_commons::{info, threads};
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -21,33 +23,65 @@ const STYLE: &str = include_str!("style.css");
 /// O ícone da aplicação: a moeda do DRACMA web.
 const ICON: &[u8] = include_bytes!("../assets/coin.png");
 
-/// O que a thread de trabalho devolve.
-struct Loaded {
-    generation: u64,
-    result: Result<Vec<Account>, ApiError>,
-}
+/// O que a thread de trabalho entrega à thread principal: roda lá, com acesso ao shell.
+type Job = Box<dyn FnOnce(&Shell) + Send>;
 
 /// O estado e os widgets do shell.
 pub struct Shell {
-    me: Weak<Shell>,
-    config: Config,
+    pub(crate) me: Weak<Shell>,
+    pub(crate) config: Config,
     api: Api,
     screen: Cell<Screen>,
     period: Cell<YearMonth>,
-    generation: Cell<u64>,
+    /// Número da carga atual da tela: resposta de uma carga antiga (o usuário já trocou de tela) é descartada.
+    pub(crate) generation: Cell<u64>,
+    /// Uma gravação em andamento: impede enviar duas vezes.
+    pub(crate) busy: Cell<bool>,
+    /// Tempos da interface, vindos da configuração (como `--toast-lifetime` e `--highlight-lifetime` da web).
+    pub(crate) settings_tab: Cell<settings::SettingsTab>,
+    pub(crate) toast_seconds: Cell<u32>,
+    pub(crate) highlight_seconds: Cell<u32>,
+    pub(crate) accounts: RefCell<AccountsView>,
     theme: Cell<Theme>,
     dark: Cell<bool>,
     system_at_start: bool,
     sheet: Stylesheet,
     theme_buttons: Vec<(Theme, Widget)>,
-    sender: Sender<Loaded>,
+    sender: Sender<Job>,
     menu: Vec<(Screen, Widget)>,
     settings: Widget,
     title: Widget,
+    /// Os botões da tela, ao lado do título ("Nova conta").
+    pub(crate) actions: Widget,
     period_label: Widget,
-    body: Widget,
+    pub(crate) body: Widget,
+    pub(crate) scroller: Widget,
     picker: Picker,
+    dialog: Dialog,
+    toast: Toast,
 }
+
+/// A janela modal das telas (formulários, confirmações): camada sobre a janela, sem fechar por clique fora nem por Esc.
+struct Dialog {
+    layer: Widget,
+    card: Widget,
+    open: Cell<bool>,
+    /// Muda a cada conteúdo novo: o foco agendado de um conteúdo antigo não vale.
+    version: Cell<u64>,
+}
+
+/// Os avisos flutuantes (como o `toast.css` da web): empilhados no canto inferior direito, o mais novo embaixo.
+struct Toast {
+    /// A pilha: só ocupa a área dos próprios avisos, para não tapar cliques do resto da janela.
+    layer: Widget,
+    /// Os avisos na tela, do mais antigo ao mais novo; o marcador diz se já foi dispensado.
+    shown: RefCell<Vec<(Widget, Rc<Cell<bool>>)>>,
+}
+
+/// Quantos avisos cabem na pilha (o servidor da web declara 5): ao passar, o mais antigo sai.
+const TOAST_LIMIT: usize = 5;
+/// Largura do aviso (24rem da web) menos o recuo: o comprimento total da linha do tempo.
+const TOAST_WIDTH: i32 = 384;
 
 /// O modal de escolha de ano/mês: uma camada sobre a janela, sem fechar por clique fora.
 struct Picker {
@@ -63,7 +97,7 @@ fn formats() -> Formats {
 }
 
 /// Um botão cujo clique chama `action` no shell, se ele ainda existir.
-fn action(weak: &Weak<Shell>, text: &str, run: impl Fn(&Shell) + 'static) -> Widget {
+pub(crate) fn action(weak: &Weak<Shell>, text: &str, run: impl Fn(&Shell) + 'static) -> Widget {
     let weak = weak.clone();
     Widget::button(text, move || {
         if let Some(shell) = weak.upgrade() {
@@ -88,7 +122,7 @@ pub fn build(app: Application, config: &Config) {
         dark
     });
     let sheet = Stylesheet::install(&css(dark));
-    let window = app.window("DRACMA", 1180, 760);
+    let window = app.window("DRACMA", 1960, 1090);
     let (sender, receiver) = mpsc::channel();
 
     let sidebar = Widget::vbox(2)
@@ -153,16 +187,21 @@ pub fn build(app: Application, config: &Config) {
         sidebar.append(bottom);
 
         let title = Widget::label("").class("dr-title").expand(true, false);
+        let actions = Widget::hbox(8).valign(Align::Center);
         let head = Widget::hbox(12).class("dr-page-head");
         head.append(title);
+        head.append(actions);
         let body = Widget::vbox(10).class("dr-content");
+        let scroller = Widget::scrolled(body).expand(true, true);
         page.append(head);
-        page.append(Widget::scrolled(body).expand(true, true));
+        page.append(scroller);
         page.append(
             Widget::label("F5 recarrega · Alt+1…8 telas · Ctrl+←/→ mês").class("dr-footer"),
         );
 
         let picker = build_picker(weak);
+        let dialog = build_dialog();
+        let toast = build_toast();
         Shell {
             me: weak.clone(),
             config: config.clone(),
@@ -170,6 +209,11 @@ pub fn build(app: Application, config: &Config) {
             screen: Cell::new(Screen::Accounts),
             period: Cell::new(chrono::time::today().year_month()),
             generation: Cell::new(0),
+            busy: Cell::new(false),
+            settings_tab: Cell::new(settings::SettingsTab::Info),
+            toast_seconds: Cell::new(settings::TOAST_SECONDS),
+            highlight_seconds: Cell::new(settings::HIGHLIGHT_SECONDS),
+            accounts: RefCell::new(AccountsView::default()),
             theme: Cell::new(theme),
             dark: Cell::new(dark),
             system_at_start,
@@ -179,9 +223,13 @@ pub fn build(app: Application, config: &Config) {
             menu,
             settings,
             title,
+            actions,
             period_label,
             body,
+            scroller,
             picker,
+            dialog,
+            toast,
         }
     });
 
@@ -190,6 +238,8 @@ pub fn build(app: Application, config: &Config) {
     root.append(page);
     let overlay = Widget::overlay(root);
     overlay.add_overlay(shell.picker.layer);
+    overlay.add_overlay(shell.dialog.layer);
+    overlay.add_overlay(shell.toast.layer);
     window.set_child(overlay);
 
     let weak = Rc::downgrade(&shell);
@@ -199,6 +249,7 @@ pub fn build(app: Application, config: &Config) {
     });
     shell.mark_theme();
     poll(&shell, receiver);
+    shell.load_times();
     shell.show(Screen::Accounts);
     window.present();
     // Ajuda de conferência visual: com a captura pedida, `DRACMA_SNAPSHOT_PICKER=1` já abre o modal de mês.
@@ -206,6 +257,14 @@ pub fn build(app: Application, config: &Config) {
         && std::env::var_os("DRACMA_SNAPSHOT_PICKER").is_some()
     {
         shell.open_picker();
+    }
+    if let Some(step) = std::env::var_os("DRACMA_SNAPSHOT_STEP") {
+        let me = Rc::downgrade(&shell);
+        gtk::after(800, move || {
+            if let Some(shell) = me.upgrade() {
+                shell.snapshot_step(&step.to_string_lossy());
+            }
+        });
     }
     snapshot_if_asked(window);
     info!("desktop aberto; servidor {}", config.server);
@@ -263,8 +322,40 @@ fn build_picker(weak: &Weak<Shell>) -> Picker {
     }
 }
 
+/// A janela modal das telas: a mesma camada escura do seletor de mês, com um cartão no centro que recebe o conteúdo.
+fn build_dialog() -> Dialog {
+    let card = Widget::vbox(0)
+        .class("dr-dialog")
+        .halign(Align::Center)
+        .valign(Align::Center);
+    // Recebe os cliques da área que cobre: clicar fora do cartão não faz nada.
+    let layer = Widget::vbox(0).class("dr-scrim").expand(true, true);
+    layer.append(card.expand(true, true));
+    layer.set_visible(false);
+    Dialog {
+        layer,
+        card,
+        open: Cell::new(false),
+        version: Cell::new(0),
+    }
+}
+
+/// A pilha de avisos, vazia e escondida.
+fn build_toast() -> Toast {
+    let layer = Widget::vbox(8)
+        .class("dr-toast-layer")
+        .halign(Align::End)
+        .valign(Align::End)
+        .min_width(TOAST_WIDTH);
+    layer.set_visible(false);
+    Toast {
+        layer,
+        shown: RefCell::new(Vec::new()),
+    }
+}
+
 /// Recolhe, a cada 80 ms, o que as threads de trabalho entregaram.
-fn poll(shell: &Rc<Shell>, receiver: Receiver<Loaded>) {
+fn poll(shell: &Rc<Shell>, receiver: Receiver<Job>) {
     // Referência forte: é ela que mantém o `Shell` vivo (os demais callbacks só têm `Weak`) até o fim do processo.
     let shell = Rc::clone(shell);
     let mut ticks = 0_u32;
@@ -273,8 +364,8 @@ fn poll(shell: &Rc<Shell>, receiver: Receiver<Loaded>) {
         if ticks.is_multiple_of(12) {
             shell.follow_system();
         }
-        while let Ok(loaded) = receiver.try_recv() {
-            shell.loaded(loaded);
+        while let Ok(job) = receiver.try_recv() {
+            job(&shell);
         }
         true
     });
@@ -322,7 +413,7 @@ impl Shell {
     }
 
     /// Abre a tela e a carrega.
-    fn show(&self, screen: Screen) {
+    pub(crate) fn show(&self, screen: Screen) {
         self.screen.set(screen);
         for (item, button) in &self.menu {
             if *item == screen {
@@ -337,6 +428,10 @@ impl Shell {
             self.settings.remove_class("dr-selected");
         }
         self.title.set_text(screen.label());
+        self.actions.clear();
+        if screen == Screen::Accounts {
+            self.accounts_header();
+        }
         self.show_period();
         self.reload();
     }
@@ -347,17 +442,7 @@ impl Shell {
         self.generation.set(generation);
         self.body.clear();
         match self.screen.get() {
-            Screen::Accounts => {
-                self.body
-                    .append(Widget::label("Carregando…").class("dr-muted"));
-                let (api, sender) = (self.api.clone(), self.sender.clone());
-                let _ = threads::spawn_named("api-contas", move || {
-                    let _ = sender.send(Loaded {
-                        generation,
-                        result: api.accounts(),
-                    });
-                });
-            }
+            Screen::Accounts => self.load_accounts(),
             Screen::Settings => self.settings_page(),
             screen => self.placeholder(screen),
         }
@@ -435,7 +520,7 @@ impl Shell {
 
     fn on_key(&self, keyval: u32, modifiers: Modifiers) -> bool {
         // Com o modal aberto, os atalhos da tela ficam de fora (e Esc não fecha: só Cancelar/Selecionar).
-        if self.picker.open.get() {
+        if self.picker.open.get() || self.dialog.open.get() {
             return false;
         }
         if modifiers.alt() {
@@ -454,56 +539,135 @@ impl Shell {
         true
     }
 
-    /// Entrega da thread de trabalho: só vale se ainda for a carga atual.
-    fn loaded(&self, loaded: Loaded) {
-        if loaded.generation != self.generation.get() {
-            return;
-        }
-        self.body.clear();
-        match loaded.result {
-            Ok(accounts) => self.accounts_page(&accounts),
-            Err(error) => {
-                warn!("falha na API: {error}");
-                self.error_banner(&error);
-            }
+    /// Faz `work` numa thread de trabalho (com o cliente da API) e entrega o resultado a `done` na thread principal.
+    ///
+    /// `done` viaja entre threads: só pode levar dados (ids, textos, resultados), nunca widgets; os widgets ficam no shell.
+    pub(crate) fn background<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(Api) -> T + Send + 'static,
+        done: impl FnOnce(&Shell, T) + Send + 'static,
+    ) {
+        let (api, sender) = (self.api.clone(), self.sender.clone());
+        let _ = threads::spawn_named("api", move || {
+            let result = work(api);
+            let _ = sender.send(Box::new(move |shell: &Shell| done(shell, result)));
+        });
+    }
+
+    /// Mostra `content` na janela modal (trocando o que houver nela). `focus`: o campo que recebe o foco.
+    pub(crate) fn replace_dialog(&self, content: Widget, focus: Option<Widget>) {
+        let version = self.dialog.version.get() + 1;
+        self.dialog.version.set(version);
+        self.dialog.card.clear();
+        self.dialog.card.append(content);
+        self.dialog.open.set(true);
+        self.dialog.layer.set_visible(true);
+        if let Some(field) = focus {
+            let me = self.me.clone();
+            gtk::after(60, move || {
+                // O foco só vale se a janela ainda mostra este conteúdo (o campo pode ter sido destruído).
+                if me.upgrade().is_some_and(|shell| {
+                    shell.dialog.open.get() && shell.dialog.version.get() == version
+                }) {
+                    field.grab_focus();
+                }
+            });
         }
     }
 
-    fn accounts_page(&self, accounts: &[Account]) {
-        if accounts.is_empty() {
-            self.body
-                .append(Widget::label("Nenhuma conta cadastrada.").class("dr-muted"));
-            return;
+    /// Fecha a janela modal (só por Cancelar ou ao concluir; clicar fora não fecha).
+    pub(crate) fn close_dialog(&self) {
+        self.dialog.version.set(self.dialog.version.get() + 1);
+        self.dialog.open.set(false);
+        self.dialog.layer.set_visible(false);
+        self.dialog.card.clear();
+    }
+
+    /// Um aviso flutuante: cartão com a cor do nível na borda esquerda, texto, botão de fechar e uma linha embaixo que cresce
+    /// durante a vida do aviso (como o da web). O mais novo fica embaixo; passando de [`TOAST_LIMIT`], o mais antigo sai.
+    pub(crate) fn toast(&self, level: Level, text: &str) {
+        let card = Widget::vbox(0).class("dr-toast").class(match level {
+            Level::Info => "dr-toast-info",
+            Level::Warning => "dr-toast-warning",
+            Level::Error => "dr-toast-error",
+        });
+        let done = Rc::new(Cell::new(false));
+        let head = Widget::hbox(8);
+        head.append(Widget::label(text).wrap().left().expand(true, false));
+        let close = {
+            let (done, me) = (Rc::clone(&done), self.me.clone());
+            Widget::button("×", move || {
+                if let Some(shell) = me.upgrade() {
+                    shell.dismiss_toast(card, &done);
+                }
+            })
+            .class("dr-toast-close")
+            .flat()
+            .valign(Align::Start)
+            .tooltip("Fechar aviso")
+        };
+        head.append(close);
+        card.append(head);
+        let timer = Widget::label("")
+            .class("dr-toast-timer")
+            .halign(Align::Start);
+        card.append(timer);
+        self.toast.layer.append(card);
+        self.toast.layer.set_visible(true);
+
+        let excess = {
+            let mut shown = self.toast.shown.borrow_mut();
+            shown.push((card, Rc::clone(&done)));
+            let live: Vec<usize> = (0..shown.len()).filter(|&i| !shown[i].1.get()).collect();
+            live.len().saturating_sub(TOAST_LIMIT)
+        };
+        for _ in 0..excess {
+            let oldest = self
+                .toast
+                .shown
+                .borrow()
+                .iter()
+                .find(|(_, done)| !done.get())
+                .map(|(card, done)| (*card, Rc::clone(done)));
+            if let Some((card, done)) = oldest {
+                self.dismiss_toast(card, &done);
+            }
         }
-        self.body.append(
-            Widget::label(&format!("{} contas", accounts.len()))
-                .class("dr-muted")
-                .class("dr-small"),
-        );
-        for account in accounts {
-            let row = Widget::hbox(8).class("dr-account");
-            let indent =
-                Widget::label("").min_width(i32::try_from(account.depth * 22).unwrap_or(0));
-            row.append(indent);
-            let mut name = Widget::label(&account.name).expand(true, false);
-            if account.group {
-                name = name.class("dr-group");
+
+        // A linha cresce até o fim da vida do aviso; ao chegar, o aviso sai.
+        let (me, step, mut elapsed) = (self.me.clone(), 50_u32, 0_u32);
+        let lifetime = self.toast_seconds.get().max(1) * 1000;
+        gtk::every(step, move || {
+            if done.get() {
+                return false;
             }
-            if account.frozen {
-                name = name.class("dr-frozen");
+            elapsed += step;
+            if elapsed >= lifetime {
+                if let Some(shell) = me.upgrade() {
+                    shell.dismiss_toast(card, &done);
+                }
+                return false;
             }
-            row.append(name);
-            row.append(
-                Widget::label(&account.kind)
-                    .class("dr-chip")
-                    .valign(Align::Center),
-            );
-            self.body.append(row);
+            let width = i64::from(TOAST_WIDTH) * i64::from(elapsed) / i64::from(lifetime);
+            let _ = timer.min_width(i32::try_from(width).unwrap_or(0));
+            true
+        });
+    }
+
+    /// Tira um aviso da tela; sem avisos, a pilha some (não cobre cliques da janela).
+    fn dismiss_toast(&self, card: Widget, done: &Cell<bool>) {
+        done.set(true);
+        card.set_visible(false);
+        let mut shown = self.toast.shown.borrow_mut();
+        if shown.iter().all(|(_, done)| done.get()) {
+            shown.clear();
+            self.toast.layer.clear();
+            self.toast.layer.set_visible(false);
         }
     }
 
     /// O aviso de erro da API, com o botão de tentar de novo.
-    fn error_banner(&self, error: &ApiError) {
+    pub(crate) fn error_banner(&self, error: &ApiError) {
         let banner = Widget::vbox(6).class("dr-banner");
         banner.append(Widget::label(&error.title()).class("dr-banner-title"));
         if !error.detail().is_empty() {
@@ -538,17 +702,6 @@ impl Shell {
                 .class("dr-small")
                 .class("dr-muted"),
         );
-    }
-
-    fn settings_page(&self) {
-        let line = |name: &str, value: &str| {
-            let row = Widget::hbox(12);
-            row.append(Widget::label(name).class("dr-muted").min_width(140));
-            row.append(Widget::label(value).selectable());
-            row
-        };
-        self.body.append(line("Servidor", &self.config.server));
-        self.body.append(line("Origem", &self.config.origin_text()));
     }
 }
 

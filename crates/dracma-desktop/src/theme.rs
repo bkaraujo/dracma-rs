@@ -1,8 +1,7 @@
 //! Tema claro/escuro: as paletas do DRACMA web, a escolha do usuário (guardada em disco) e o acompanhamento do sistema.
 
+use crate::prefs;
 use std::env;
-use std::fs;
-use std::path::PathBuf;
 
 /// A escolha do usuário.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,32 +65,14 @@ impl Theme {
         env::var("DRACMA_THEME")
             .ok()
             .and_then(|value| Self::parse(&value))
-            .or_else(|| {
-                path()
-                    .and_then(|path| fs::read_to_string(path).ok())
-                    .and_then(|text| Self::parse(&text))
-            })
+            .or_else(|| prefs::read("theme").and_then(|text| Self::parse(&text)))
             .unwrap_or(Self::System)
     }
 
-    /// Guarda a escolha; falha de disco não é motivo para incomodar o usuário.
+    /// Guarda a escolha.
     pub fn save(self) {
-        if let Some(path) = path() {
-            if let Some(folder) = path.parent() {
-                let _ = fs::create_dir_all(folder);
-            }
-            let _ = fs::write(path, self.name());
-        }
+        prefs::write("theme", self.name());
     }
-}
-
-/// `$XDG_CONFIG_HOME/dracma/theme` ou `~/.config/dracma/theme`.
-fn path() -> Option<PathBuf> {
-    let base = env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))?;
-    Some(base.join("dracma").join("theme"))
 }
 
 /// As cores nomeadas que `style.css` usa.
