@@ -7,6 +7,7 @@
 use crate::api::{Badge, Ledger, Line, Mark, Money, StatementView, Summary};
 use crate::shell::Shell;
 use br_commons::crypto::base64_encode;
+use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{self, Align, Widget};
 use br_commons::warn;
 use std::rc::Weak;
@@ -216,7 +217,7 @@ fn line_actions(me: &Weak<Shell>, line: &Line) -> Widget {
     let deletable = line.actions == "all";
     let id = line.id.clone();
     let delete = open(
-        crate::ui::TRASH,
+        solid::TRASH_CAN.text(),
         &delete_tip,
         deletable,
         Box::new(move |shell| shell.open_entry_deletion(&id)),

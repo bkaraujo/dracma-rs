@@ -1,31 +1,6 @@
-//! As constantes da interface: ícones, tamanhos, limites e textos que mais de um ponto do desktop usa.
+//! As constantes da interface: tamanhos, limites e textos que mais de um ponto do desktop usa.
 //!
 //! Constante nova de interface entra aqui, não solta num módulo de tela (ver `docs/UI-DESKTOP.md`).
-
-// Ícones (Font Awesome Free, sólido): o glifo vai como texto de um botão ou rótulo (classes `dr-fa` / `dr-trash`).
-
-/// Excluir (lixeira): o padrão de toda ação de exclusão. Leva a classe `dr-trash`.
-pub const TRASH: &str = "\u{f2ed}";
-/// Editar (lápis): o padrão de toda ação de edição. Leva a classe `dr-edit`.
-pub const EDIT: &str = "\u{f303}";
-/// Plano de Contas (`sitemap`).
-pub const ACCOUNTS: &str = "\u{f0e8}";
-/// Extrato (`file-invoice`).
-pub const STATEMENT: &str = "\u{f570}";
-/// Parcelamentos (`credit-card`).
-pub const INSTALLMENTS: &str = "\u{f09d}";
-/// Orçamento (`piggy-bank`).
-pub const BUDGET: &str = "\u{f4d3}";
-/// Projetos (`diagram-project`).
-pub const PROJECTS: &str = "\u{f542}";
-/// Evolução (`chart-line`).
-pub const EVOLUTION: &str = "\u{f201}";
-/// Patrimônio (`scale-balanced`).
-pub const NET_WORTH: &str = "\u{f24e}";
-/// Importação (`file-import`).
-pub const IMPORT: &str = "\u{f56f}";
-/// Configuração (`gear`).
-pub const SETTINGS: &str = "\u{f013}";
 
 // Janela e página
 /// Largura de cada lado do cabeçalho da página, para o título ficar no centro.

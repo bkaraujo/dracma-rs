@@ -12,15 +12,16 @@ Os ícones são da **Font Awesome Free (sólida)**, a mesma da web. A fonte vai 
 (`crates/dracma-desktop/fonts/FontAwesomeSolid.ttf`, licença em `FontAwesome-LICENSE.txt`). O ícone é um glifo de texto: o
 botão leva o código do glifo e a classe da fonte (`dr-fa` na barra lateral; `dr-trash` na lixeira).
 
-- **Os glifos ficam em `crates/dracma-desktop/src/ui.rs`**, junto com as demais constantes da interface (tamanhos, limites,
-  textos). Use sempre a constante (`ui::TRASH`, `ui::EDIT`, …), nunca o código do glifo solto nem caracteres como `✕` ou `✎`.
-- Constante nova de interface entra em `ui.rs`, não num módulo de tela.
+- **Os glifos vêm de `br_commons::font_awesome`** (Font Awesome Free 7.3.1, um módulo por estilo). Use sempre a constante
+  (`solid::TRASH_CAN.text()`, `solid::PENCIL.text()`, …), nunca o código do glifo solto nem caracteres como `✕` ou `✎`.
+- As demais constantes da interface (tamanhos, limites, textos) ficam em `crates/dracma-desktop/src/ui.rs`, não num módulo
+  de tela.
 - **Um ícone, um significado**, em todas as telas.
 
 | Ação | Ícone | Glifo | Onde |
 |---|---|---|---|
-| **Excluir** | lixeira (`trash-can`) | `\u{f2ed}` (`ui::TRASH`) | toda exclusão: linha do extrato, conta, linha e estorno do lançamento |
-| **Editar** | lápis (`pencil`) | `\u{f303}` (`ui::EDIT`) | Plano de Contas (as tabelas de lançamentos não têm) |
+| **Excluir** | lixeira (`trash-can`) | `\u{f2ed}` (`solid::TRASH_CAN`) | toda exclusão: linha do extrato, conta, linha e estorno do lançamento |
+| **Editar** | lápis (`pencil`) | `\u{f303}` (`solid::PENCIL`) | Plano de Contas (as tabelas de lançamentos não têm) |
 | Plano de Contas | `sitemap` | `\u{f0e8}` | barra lateral |
 | Extrato | `file-invoice` | `\u{f570}` | barra lateral |
 | Parcelamentos | `credit-card` | `\u{f09d}` | barra lateral |
@@ -33,13 +34,13 @@ botão leva o código do glifo e a classe da fonte (`dr-fa` na barra lateral; `d
 
 ### O lápis é o padrão de edição
 
-- **Todo ícone de editar é o lápis**, com a constante `ui::EDIT` e a classe `dr-edit`.
+- **Todo ícone de editar é o lápis**, com a constante `solid::PENCIL` e a classe `dr-edit`.
 - **Cor:** sempre amarela (`@warn`), em repouso e ao passar o mouse; desabilitado, fica esmaecido.
 - **A dica nomeia o registro:** `Editar lançamento "Descrição"`.
 
 ### A lixeira é o padrão de exclusão
 
-- **Todo ícone de excluir é a lixeira**, usando a constante `ui::TRASH` e a classe `dr-trash`. Não troque por "✕".
+- **Todo ícone de excluir é a lixeira**, usando a constante `solid::TRASH_CAN` e a classe `dr-trash`. Não troque por "✕".
 - **Cor:** sempre vermelha (`@danger`, classe `dr-danger-icon`), em repouso e ao passar o mouse; desabilitada, fica esmaecida.
 - **A dica diz o que será excluído:** `Excluir lançamento "Descrição"`, `Excluir <conta>`; nunca só "Excluir".
 - **Bloqueada, mas visível:** quando a posição está fechada ou a conta não permite, o ícone fica desabilitado e a dica traz o
@@ -96,7 +97,7 @@ variável `DRACMA_SERVER`, `api.server`, `web.port` do `application.yaml`, porta
 ## Lista de conferência
 
 - [ ] Ícones da Font Awesome (glifos da tabela), sem caracteres soltos
-- [ ] Toda exclusão com a lixeira (`ui::TRASH` + `dr-trash`) e dica nomeando o registro
+- [ ] Toda exclusão com a lixeira (`solid::TRASH_CAN` + `dr-trash`) e dica nomeando o registro
 - [ ] Confirmação de exclusão em janela modal, que diz o impacto, e Esc cancela
 - [ ] Cores da paleta, definidas nos dois temas
 - [ ] Valores com sinal e cor; tabela compartilhada em vez de uma nova

@@ -4,6 +4,7 @@
 use crate::api::{ApiError, Entry, Leg, Level, Opt, Reversal, WriteError, Written};
 use crate::shell::{Shell, action};
 use crate::ui::{GAP_ACT, W_ACC, W_ACT, W_AMT, W_DAY, W_INST, W_MEMO, W_PAID, W_PROJ};
+use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::warn;
 use std::collections::{HashMap, HashSet};
@@ -624,7 +625,7 @@ impl Shell {
         .class("dr-icon")
         .tooltip("Estornar perna");
         box_.append(reverse);
-        let remove = action(&self.me, crate::ui::TRASH, move |shell| {
+        let remove = action(&self.me, solid::TRASH_CAN.text(), move |shell| {
             shell.toggle_leg(index)
         })
         .class("dr-icon")
@@ -684,7 +685,7 @@ impl Shell {
         if mode != Mode::View {
             let weak = self.me.clone();
             row.append(
-                Widget::button(crate::ui::TRASH, move || {
+                Widget::button(solid::TRASH_CAN.text(), move || {
                     if let Some(shell) = weak.upgrade() {
                         shell.toggle_reversal(position, row);
                     }

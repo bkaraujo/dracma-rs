@@ -10,6 +10,7 @@ use crate::prefs;
 use crate::shell::{Shell, action};
 use crate::tree;
 use crate::ui::{CHOOSE, SLOT};
+use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{self, Align, Widget};
 use br_commons::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -358,7 +359,7 @@ impl Shell {
             actions.append(self.freeze_button(account));
             let (edit_id, edit_name) = (id.clone(), account.label.clone());
             actions.append(
-                action(&self.me, crate::ui::EDIT, move |shell| {
+                action(&self.me, solid::PENCIL.text(), move |shell| {
                     shell.open_form(
                         format!("/contas/{edit_id}/editar"),
                         format!("/contas/{edit_id}/editar"),
@@ -371,7 +372,7 @@ impl Shell {
             );
             let delete_id = id.clone();
             actions.append(
-                action(&self.me, crate::ui::TRASH, move |shell| {
+                action(&self.me, solid::TRASH_CAN.text(), move |shell| {
                     shell.open_deletion(&delete_id)
                 })
                 .class("dr-icon")
