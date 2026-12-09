@@ -91,6 +91,18 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
   anterior, entradas, saídas, saldo final e as linhas (a mesma tabela do Extrato). Esc e "Fechar" a fecham. Clicar numa linha do
   Patrimônio abre o lançamento; a lixeira exclui (e o relatório é lido de novo).
 
+## Projetos
+
+- **Lista à esquerda, projeto à direita** (`projects.rs`). A lista traz os projetos fora de grupo e, abaixo, cada grupo com o seu
+  nome, editar e excluir; cada projeto mostra o previsto dos itens, e o aberto fica marcado. O servidor escolhe o projeto
+  mostrado (o primeiro, se o pedido não existe mais).
+- **Cabeçalho:** "Novo grupo" e "Novo projeto". No painel do projeto: "Novo item", editar e excluir.
+- **Painel:** totais por grupo de despesa (previsto, usado, saldo; vermelho quando passou do previsto) e a tabela de itens com
+  editar e excluir por linha, e o total.
+- **Janelas** (nome, grupo; ou descrição, categoria, previsto) seguem o `docs/CRUD.md`: erro ao lado do campo, o digitado não se
+  perde, Esc cancela só as confirmações de exclusão. Na edição do item, "Desvincular" tira um lançamento do item na hora e a tela
+  atrás se atualiza.
+
 ## Barra lateral
 
 - Cada item é **ícone + nome**, alinhado à esquerda; Configuração fica embaixo, com o seletor de tema.

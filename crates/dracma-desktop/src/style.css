@@ -199,3 +199,12 @@ scrolledwindow scrollbar.vertical slider:hover { background: alpha(@text, 0.55);
 .dr-rrow { padding: 13px 6px; border-bottom: 1px solid alpha(@text, 0.12); border-radius: 0; }
 .dr-rshare { margin-top: 3px; }
 .dr-rrow:hover { background: alpha(@text, 0.06); }
+
+/* Projetos: o projeto mostrado fica marcado na lista. */
+.dr-account-name.dr-selected { background: @soft; border-radius: 6px; }
+.dr-account-name.dr-selected label { color: @accent; font-weight: 600; }
+
+/* Barra de andamento dos totais do projeto. */
+.dr-bar-track { background: alpha(@text, 0.1); border-radius: 4px; min-height: 8px; }
+.dr-bar-fill { background: @accent; border-radius: 4px; min-height: 8px; }
+.dr-bar-fill.dr-bar-over { background: @danger; }

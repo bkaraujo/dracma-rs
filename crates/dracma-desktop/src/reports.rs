@@ -9,6 +9,7 @@ use crate::screen::Screen;
 use crate::shell::{Shell, action, scale};
 use crate::tree;
 use crate::ui::{R_AVERAGE, R_LABEL, R_MONTH, R_TOTAL};
+use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::warn;
 use std::collections::HashSet;
@@ -550,7 +551,7 @@ impl Shell {
                     row.append(cell_content(&item.amount).min_width(scale(130)));
                     let id = item.id.clone();
                     row.append(
-                        action(&self.me, crate::ui::TRASH, move |shell| {
+                        action(&self.me, solid::TRASH_CAN.text(), move |shell| {
                             shell.open_entry_deletion(&id)
                         })
                         .class("dr-icon")

@@ -51,12 +51,12 @@ fn save_open(open: &HashSet<String>) {
 }
 
 /// Texto de um valor, ou vazio.
-fn value<'a>(values: &'a HashMap<String, String>, name: &str) -> &'a str {
+pub(crate) fn value<'a>(values: &'a HashMap<String, String>, name: &str) -> &'a str {
     values.get(name).map_or("", String::as_str)
 }
 
 /// A posição de `wanted` em `options`, somada de 1 pelo "escolha" que vem antes; 0 se não houver.
-fn position_of(options: &[Opt], wanted: &str) -> usize {
+pub(crate) fn position_of(options: &[Opt], wanted: &str) -> usize {
     options
         .iter()
         .position(|option| option.value == wanted)
@@ -64,7 +64,7 @@ fn position_of(options: &[Opt], wanted: &str) -> usize {
 }
 
 /// A lista suspensa de `options`, com "Escolha…" na frente, na posição de `wanted`.
-fn dropdown_of(options: &[Opt], wanted: &str) -> Widget {
+pub(crate) fn dropdown_of(options: &[Opt], wanted: &str) -> Widget {
     let mut items = vec![CHOOSE.to_owned()];
     items.extend(options.iter().map(|option| option.label.clone()));
     let dropdown = Widget::dropdown(&items).expand(true, false);
@@ -73,7 +73,7 @@ fn dropdown_of(options: &[Opt], wanted: &str) -> Widget {
 }
 
 /// O valor escolhido na lista suspensa (vazio se for o "escolha").
-fn chosen(dropdown: Widget, options: &[Opt]) -> String {
+pub(crate) fn chosen(dropdown: Widget, options: &[Opt]) -> String {
     dropdown
         .selected()
         .and_then(|position| position.checked_sub(1))
@@ -82,26 +82,30 @@ fn chosen(dropdown: Widget, options: &[Opt]) -> String {
         .unwrap_or_default()
 }
 
-/// Um campo: rótulo, controle e o erro dele logo abaixo.
-fn field(label: &str, control: Widget, error: Option<&String>) -> Widget {
+/// Um campo: rótulo, controle e o erro dele logo abaixo (com o lugar reservado, para a janela não mudar de tamanho).
+pub(crate) fn field(label: &str, control: Widget, error: Option<&String>) -> Widget {
     let column = Widget::vbox(4).expand(true, false);
     column.append(Widget::label(label).class("dr-field-label"));
     column.append(control);
-    if let Some(error) = error {
-        column.append(Widget::label(error).class("dr-error").wrap());
-    }
+    // O lugar do erro é reservado mesmo sem erro: a janela não muda de tamanho quando a recusa aparece.
+    column.append(
+        Widget::label(error.map_or(" ", String::as_str))
+            .class("dr-error")
+            .wrap()
+            .left(),
+    );
     column
 }
 
 /// O erro do formulário todo, no topo.
-fn general_error(card: Widget, errors: &HashMap<String, String>) {
+pub(crate) fn general_error(card: Widget, errors: &HashMap<String, String>) {
     if let Some(error) = errors.get("") {
         card.append(Widget::label(error).class("dr-error").wrap());
     }
 }
 
 /// Os botões de uma janela: Cancelar ao lado do principal.
-fn buttons(shell: &Shell, main: Widget) -> Widget {
+pub(crate) fn buttons(shell: &Shell, main: Widget) -> Widget {
     let row = Widget::hbox(8).halign(Align::End);
     row.append(action(&shell.me, "Cancelar", |shell| shell.close_dialog()).class("dr-secondary"));
     row.append(main);
@@ -703,6 +707,10 @@ impl Shell {
             "installments" => self.show(crate::screen::Screen::Installments),
             "evolution" => self.show(crate::screen::Screen::Evolution),
             "net-worth" => self.show(crate::screen::Screen::NetWorth),
+            "projects" | "project-new" | "project-edit" | "group-new" | "item-new"
+            | "item-edit" | "project-delete" | "item-delete" => {
+                self.show(crate::screen::Screen::Projects)
+            }
             "evolution-drill" | "net-worth-drill" => {
                 self.show(if step == "evolution-drill" {
                     crate::screen::Screen::Evolution
