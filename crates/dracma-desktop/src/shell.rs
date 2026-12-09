@@ -851,7 +851,7 @@ impl Shell {
             Level::Error => "dr-toast-error",
         });
         let done = Rc::new(Cell::new(false));
-        let head = Widget::hbox(8);
+        let head = Widget::hbox(8).class("dr-toast-head");
         head.append(Widget::label(text).wrap().left().expand(true, false));
         let close = {
             let (done, me) = (Rc::clone(&done), self.me.clone());

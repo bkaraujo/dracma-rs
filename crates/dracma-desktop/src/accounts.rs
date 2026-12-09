@@ -9,7 +9,7 @@ use crate::api::{Account, ApiError, Deletion, Form, Freeze, Level, Opt, WriteErr
 use crate::prefs;
 use crate::shell::{Shell, action};
 use crate::tree;
-use crate::ui::{CHOOSE, SLOT};
+use crate::ui::{CHOOSE, ERROR_LINE, SLOT};
 use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{self, Align, Widget};
 use br_commons::{debug, warn};
@@ -87,13 +87,14 @@ pub(crate) fn field(label: &str, control: Widget, error: Option<&String>) -> Wid
     let column = Widget::vbox(4).expand(true, false);
     column.append(Widget::label(label).class("dr-field-label"));
     column.append(control);
-    // O lugar do erro é reservado mesmo sem erro: a janela não muda de tamanho quando a recusa aparece.
-    column.append(
-        Widget::label(error.map_or(" ", String::as_str))
+    // O lugar do erro é reservado mesmo sem erro: a janela não muda de tamanho quando a recusa aparece. Vazio e sem quebra de
+    // linha: um texto só de espaço, quebrando, faz o GTK medir uma largura negativa e redesenhar sem parar.
+    column.append(match error {
+        Some(error) => Widget::label(error).class("dr-error").wrap().left(),
+        None => Widget::label("")
             .class("dr-error")
-            .wrap()
-            .left(),
-    );
+            .min_height(crate::shell::scale(ERROR_LINE)),
+    });
     column
 }
 
@@ -718,7 +719,8 @@ impl Shell {
                     crate::screen::Screen::NetWorth
                 });
             }
-            "entry" | "entry-delete" | "entry-edit" | "entry-reverse" | "entry-long" | "link" => {
+            "entry" | "entry-delete" | "entry-edit" | "entry-reverse" | "entry-long" | "link"
+            | "link-none" => {
                 let delete = step == "entry-delete";
                 let mode = match step {
                     "entry-edit" => crate::entry::Mode::Edit,
@@ -732,6 +734,10 @@ impl Shell {
                     move |api| {
                         if long {
                             return Ok(Some("54e8a3ae-3999-49ed-be6d-037bc89b9b67".to_owned()));
+                        }
+                        // `DRACMA_SNAPSHOT_ENTRY=<id>`: abre esse lançamento em vez do primeiro do extrato.
+                        if let Ok(id) = std::env::var("DRACMA_SNAPSHOT_ENTRY") {
+                            return Ok(Some(id));
                         }
                         api.statement("/extrato", "202611")
                             .map(|v| v.ledger.and_then(|l| l.lines.first().map(|x| x.id.clone())))

@@ -110,7 +110,7 @@ headerbar windowcontrols button { color: @text; background: alpha(@text, 0.08); 
 
 /* Avisos flutuantes, como o toast.css da web: cartão, borda esquerda na cor do nível, linha do tempo embaixo. */
 .dr-toast-layer { margin: 0 16px 44px 0; }
-.dr-toast { background: @card; color: @text; border: 1px solid @line; border-left: 4px solid @accent; border-radius: 8px; padding: 10px 10px 0 14px; box-shadow: 0 6px 18px alpha(black, 0.35); }
+.dr-toast { background: @card; color: @text; border: 1px solid @line; border-left: 4px solid @accent; border-radius: 8px; padding: 10px 10px 0 0; box-shadow: 0 6px 18px alpha(black, 0.35); }
 .dr-toast label { color: @text; }
 .dr-toast-info { border-left-color: @accent; }
 .dr-toast-warning { border-left-color: #d97706; }
@@ -118,7 +118,8 @@ headerbar windowcontrols button { color: @text; background: alpha(@text, 0.08); 
 .dr-toast-close { border: none; box-shadow: none; background: none; min-width: 0; min-height: 0; padding: 0 6px; }
 .dr-toast-close label { color: @muted; font-size: 17px; }
 .dr-toast-close:hover { background: @line; }
-.dr-toast-timer { min-height: 3px; min-width: 0; padding: 0; font-size: 0; margin: 7px 0 0 -14px; background: @accent; }
+.dr-toast-timer { min-height: 3px; min-width: 0; padding: 0; font-size: 0; margin: 7px 0 0 0; background: @accent; }
+.dr-toast-head { padding-left: 14px; }
 .dr-toast-info .dr-toast-timer { background: @accent; }
 .dr-toast-warning .dr-toast-timer { background: #d97706; }
 .dr-toast-error .dr-toast-timer { background: @danger; }

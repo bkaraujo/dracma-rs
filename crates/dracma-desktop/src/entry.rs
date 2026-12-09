@@ -240,7 +240,7 @@ impl Shell {
     fn draw_entry(&self, entry: Entry, mode: Mode, prefill: Option<u32>) {
         // Conferência visual (`DRACMA_SNAPSHOT_STEP=link`): abre a janela do vínculo da primeira linha aberta.
         if mode == Mode::View
-            && std::env::var("DRACMA_SNAPSHOT_STEP").is_ok_and(|step| step == "link")
+            && std::env::var("DRACMA_SNAPSHOT_STEP").is_ok_and(|step| step.starts_with("link"))
             && let Some(leg) = entry.legs.iter().find(|leg| !leg.locked)
         {
             self.open_link(&entry.id, leg, &entry.projects);

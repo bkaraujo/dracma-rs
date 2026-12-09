@@ -131,6 +131,12 @@ impl Shell {
         };
         card.append(buttons(self, save));
         self.replace_dialog(card, Some(project));
+        // Conferência visual (`DRACMA_SNAPSHOT_STEP=link-none`): escolhe "Nenhum projeto" sozinho, como o clique faria.
+        if !link.project.is_empty()
+            && std::env::var("DRACMA_SNAPSHOT_STEP").is_ok_and(|step| step == "link-none")
+        {
+            br_commons::gui::gtk::after(100, move || project.set_selected(0));
+        }
     }
 
     /// Grava o vínculo; recusado, a janela volta com o motivo ao lado do campo; aceito, o lançamento é lido de novo.

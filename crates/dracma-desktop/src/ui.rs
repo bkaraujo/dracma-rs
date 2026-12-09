@@ -23,6 +23,8 @@ pub const TOAST_WIDTH: i32 = 384;
 // Plano de contas e formulários
 /// Largura de um botão de ação (e do espaço no lugar dele).
 pub const SLOT: i32 = 28;
+/// Altura reservada à linha do erro de um campo, em px (a janela não muda de tamanho quando o erro aparece).
+pub const ERROR_LINE: i32 = 20;
 /// O texto do "escolha" que abre as listas dos formulários.
 pub const CHOOSE: &str = "Escolha…";
 
