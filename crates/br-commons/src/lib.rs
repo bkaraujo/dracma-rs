@@ -25,6 +25,7 @@ pub mod meta;
 pub mod module;
 pub mod money;
 pub mod parser;
+pub mod platform;
 pub mod result;
 pub mod strings;
 pub mod text;
