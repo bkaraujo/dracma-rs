@@ -238,6 +238,13 @@ impl Shell {
 
     /// A tela de detalhes: cabeçalho, linhas (pernas), estornos e anotação, com os campos livres só na edição.
     fn draw_entry(&self, entry: Entry, mode: Mode, prefill: Option<u32>) {
+        // Conferência visual (`DRACMA_SNAPSHOT_STEP=link`): abre a janela do vínculo da primeira linha aberta.
+        if mode == Mode::View
+            && std::env::var("DRACMA_SNAPSHOT_STEP").is_ok_and(|step| step == "link")
+            && let Some(leg) = entry.legs.iter().find(|leg| !leg.locked)
+        {
+            self.open_link(&entry.id, leg, &entry.projects);
+        }
         self.entry_buttons(&entry.id, mode);
         // O título da tela passa a ser o nome do lançamento (em vez de "Extrato", de onde a navegação veio).
         self.title.set_text(&entry.description);
@@ -608,18 +615,26 @@ impl Shell {
         true
     }
 
-    /// Os ícones de uma linha: associar a projeto (ainda inativo), estornar e excluir.
+    /// Os ícones de uma linha: associar a projeto, estornar e excluir.
     fn leg_actions(&self, entry: &Entry, leg: &Leg, mode: Mode) -> Widget {
         let box_ = Widget::hbox(2)
             .min_width(crate::shell::scale(W_ACT))
             .expand(false, false);
         let id = entry.id.clone();
         let index = leg.index;
-        // Associar a projeto: o ícone já existe (como na web), mas a ação ainda não; fica inativo, com a dica.
-        let link = Widget::button("🔗", || {})
-            .class("dr-icon")
-            .tooltip("Associar a projeto (ainda não disponível)");
-        link.set_sensitive(false);
+        // Associar a projeto: só na leitura (na edição o vínculo seria gravado antes do resto) e com a linha aberta.
+        let (link_leg, link_id) = (leg.clone(), entry.id.clone());
+        let projects = entry.projects.clone();
+        let link = action(&self.me, "🔗", move |shell| {
+            shell.open_link(&link_id, &link_leg, &projects);
+        })
+        .class("dr-icon")
+        .tooltip(if leg.locked {
+            "Mês fechado: a linha não pode mudar"
+        } else {
+            "Associar a projeto"
+        });
+        link.set_sensitive(!leg.locked && mode == Mode::View);
         box_.append(link);
         let reverse = action(&self.me, "↩", move |shell| {
             shell.start_reversal(&id, index)

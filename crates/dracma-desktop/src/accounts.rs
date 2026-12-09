@@ -83,7 +83,7 @@ fn chosen(dropdown: Widget, options: &[Opt]) -> String {
 }
 
 /// Um campo: rótulo, controle e o erro dele logo abaixo.
-fn field(label: &str, control: Widget, error: Option<&String>) -> Widget {
+pub(crate) fn field(label: &str, control: Widget, error: Option<&String>) -> Widget {
     let column = Widget::vbox(4).expand(true, false);
     column.append(Widget::label(label).class("dr-field-label"));
     column.append(control);
@@ -94,14 +94,14 @@ fn field(label: &str, control: Widget, error: Option<&String>) -> Widget {
 }
 
 /// O erro do formulário todo, no topo.
-fn general_error(card: Widget, errors: &HashMap<String, String>) {
+pub(crate) fn general_error(card: Widget, errors: &HashMap<String, String>) {
     if let Some(error) = errors.get("") {
         card.append(Widget::label(error).class("dr-error").wrap());
     }
 }
 
 /// Os botões de uma janela: Cancelar ao lado do principal.
-fn buttons(shell: &Shell, main: Widget) -> Widget {
+pub(crate) fn buttons(shell: &Shell, main: Widget) -> Widget {
     let row = Widget::hbox(8).halign(Align::End);
     row.append(action(&shell.me, "Cancelar", |shell| shell.close_dialog()).class("dr-secondary"));
     row.append(main);
@@ -710,7 +710,7 @@ impl Shell {
                     crate::screen::Screen::NetWorth
                 });
             }
-            "entry" | "entry-delete" | "entry-edit" | "entry-reverse" | "entry-long" => {
+            "entry" | "entry-delete" | "entry-edit" | "entry-reverse" | "entry-long" | "link" => {
                 let delete = step == "entry-delete";
                 let mode = match step {
                     "entry-edit" => crate::entry::Mode::Edit,

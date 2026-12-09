@@ -6,6 +6,7 @@ mod config;
 mod entry;
 mod font;
 mod installments;
+mod link;
 mod prefs;
 mod reports;
 mod screen;
