@@ -718,7 +718,7 @@ impl Shell {
                     crate::screen::Screen::NetWorth
                 });
             }
-            "entry" | "entry-delete" | "entry-edit" | "entry-reverse" | "entry-long" => {
+            "entry" | "entry-delete" | "entry-edit" | "entry-reverse" | "entry-long" | "link" => {
                 let delete = step == "entry-delete";
                 let mode = match step {
                     "entry-edit" => crate::entry::Mode::Edit,

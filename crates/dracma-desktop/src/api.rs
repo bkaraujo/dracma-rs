@@ -447,6 +447,23 @@ impl Api {
         ))
     }
 
+    /// `GET /api/lancamento/itens?project=`: os itens que um projeto oferece a uma linha ("Nenhum item" e "Novo item" primeiro).
+    ///
+    /// # Errors
+    /// Como [`Api::get`].
+    pub fn project_items(&self, project: &str) -> Result<Vec<Opt>, ApiError> {
+        let tree = self.get(&format!("/lancamento/itens?project={project}"))?;
+        Ok(tree
+            .as_list()
+            .unwrap_or_default()
+            .iter()
+            .map(|option| Opt {
+                value: text_of(Some(option), "value"),
+                label: text_of(Some(option), "label"),
+            })
+            .collect())
+    }
+
     /// `GET /api/lancamento/{id}`: os detalhes de um lançamento.
     ///
     /// # Errors
@@ -763,8 +780,12 @@ pub struct Leg {
     pub to: String,
     /// Observação da linha.
     pub memo: String,
-    /// Item de projeto, se houver.
+    /// Texto do vínculo ("Projeto · Item"), se houver.
     pub project: Option<String>,
+    /// Id do projeto do item da linha (vazio sem vínculo).
+    pub project_id: String,
+    /// Id do item de projeto da linha (vazio sem vínculo).
+    pub item_id: String,
     /// Valor, como o servidor mostra.
     pub amount: String,
     /// Já realizada?
@@ -803,6 +824,8 @@ pub struct Entry {
     pub year: String,
     /// Contas que uma linha oferece.
     pub accounts: Vec<Opt>,
+    /// Projetos que uma linha oferece ("Nenhum projeto" primeiro).
+    pub projects: Vec<Opt>,
     /// Descrição.
     pub description: String,
     /// Data (`yyyy-mm-dd`).
@@ -847,6 +870,8 @@ fn entry_of(tree: &Node) -> Entry {
             to: label_of(Some(leg), "to"),
             memo: text_of(Some(leg), "memo"),
             project: optional(Some(leg), "projectLabel"),
+            project_id: text_of(Some(leg), "project"),
+            item_id: text_of(Some(leg), "item"),
             amount: text_of(Some(leg), "amount"),
             paid: text_of(Some(leg), "paid") == "true",
         })
@@ -872,6 +897,7 @@ fn entry_of(tree: &Node) -> Entry {
         years: options_of(Some(tree), "years"),
         year: text_of(Some(tree), "year"),
         accounts: options_of(Some(tree), "accounts"),
+        projects: options_of(Some(tree), "projects"),
         description: text_of(Some(tree), "description"),
         date: text_of(Some(tree), "date"),
         amount: money_of(tree.get("amount")),
@@ -1268,6 +1294,24 @@ mod tests {
         };
         assert_eq!((items[0].id.as_str(), items[0].realized), ("e", false));
         assert_eq!(total.text, "R$ 27,00");
+    }
+
+    #[test]
+    fn reads_the_project_link_of_a_leg() {
+        let text = r#"{"id":"e","description":"Caçamba","legs":[{"index":0,"locked":false,"project":"p1","item":"i1","projectLabel":"Reforma · Caçamba","from":{"value":"a","label":"A"},"to":{"value":"b","label":"B"}},
+            {"index":1,"locked":true,"project":"","item":"","projectLabel":null,"from":{},"to":{}}],
+            "projects":[{"value":"","label":"Nenhum projeto"},{"value":"p1","label":"Reforma"}]}"#;
+        let tree = json::tree(text).ok().flatten().unwrap_or_default();
+        let entry = entry_of(&tree);
+        assert_eq!(entry.projects.len(), 2);
+        assert_eq!(entry.projects[1].label, "Reforma");
+        let (linked, free) = (&entry.legs[0], &entry.legs[1]);
+        assert_eq!(
+            (linked.project_id.as_str(), linked.item_id.as_str()),
+            ("p1", "i1")
+        );
+        assert_eq!(linked.project.as_deref(), Some("Reforma · Caçamba"));
+        assert!(free.project_id.is_empty() && free.project.is_none() && free.locked);
     }
 
     #[test]

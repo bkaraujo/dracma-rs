@@ -129,3 +129,12 @@ variável `DRACMA_SERVER`, `api.server`, `web.port` do `application.yaml`, porta
 - [ ] Cores da paleta, definidas nos dois temas
 - [ ] Valores com sinal e cor; tabela compartilhada em vez de uma nova
 - [ ] Atalhos e Esc/Alt+← coerentes com as outras telas
+
+## Vínculo da linha a um projeto
+
+- **O 🔗 da linha do lançamento** (`link.rs`) abre uma janela com o projeto ("Nenhum projeto" limpa o vínculo) e o item dele
+  ("Nenhum item", "Novo item", ou um existente). Trocar o projeto lê os itens do novo.
+- **Só na leitura e com a linha aberta:** na edição o vínculo seria gravado antes do resto; em mês fechado o ícone fica
+  desabilitado e diz o porquê.
+- **Grava na hora** (`lineProject{n}` e `lineItem{n}`, os mesmos campos da edição); recusado, o motivo aparece ao lado do campo;
+  aceito, o lançamento é lido de novo e a coluna PROJETO mostra o vínculo.
