@@ -28,6 +28,7 @@ pub mod module;
 pub mod money;
 pub mod parser;
 pub mod pdf;
+pub mod persistence;
 pub mod platform;
 pub mod result;
 pub mod serializer;
