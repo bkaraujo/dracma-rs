@@ -193,13 +193,13 @@ pub struct Api {
     client: HttpClient,
 }
 
-fn text_of(node: Option<&Node>, key: &str) -> String {
+pub(crate) fn text_of(node: Option<&Node>, key: &str) -> String {
     node.and_then(|node| node.get(key))
         .and_then(Node::scalar_text)
         .unwrap_or_default()
 }
 
-fn options_of(node: Option<&Node>, key: &str) -> Vec<Opt> {
+pub(crate) fn options_of(node: Option<&Node>, key: &str) -> Vec<Opt> {
     node.and_then(|node| node.get(key))
         .and_then(Node::as_list)
         .unwrap_or_default()
@@ -350,6 +350,37 @@ impl Api {
             title: response.reason().to_owned(),
             detail: text_of(tree.as_ref(), "detail"),
         }))
+    }
+
+    /// `POST /api{path}` cuja resposta é um dado, não um aviso (desvincular um lançamento de um item): devolve o corpo lido.
+    ///
+    /// # Errors
+    /// Como [`Api::get`] (o servidor recusou, ou a chamada falhou).
+    pub fn post_data(&self, path: &str) -> Result<Node, ApiError> {
+        let response = self
+            .client
+            .post(
+                &format!("{}/api{path}", self.base),
+                MediaType::ApplicationJson,
+                b"{}",
+            )
+            .map_err(ApiError::Offline)?;
+        let status = response.status();
+        let tree = json::tree(&response.text()).ok().flatten();
+        if status == 404 {
+            return Err(ApiError::Gone(text_of(
+                tree.as_ref().and_then(|tree| tree.get("notice")),
+                "text",
+            )));
+        }
+        if !(200..300).contains(&status) {
+            return Err(ApiError::Refused {
+                status,
+                title: response.reason().to_owned(),
+                detail: text_of(tree.as_ref(), "detail"),
+            });
+        }
+        tree.ok_or_else(|| ApiError::Malformed("corpo vazio".to_owned()))
     }
 
     /// `GET /api/contas`: o plano de contas em ordem de árvore.

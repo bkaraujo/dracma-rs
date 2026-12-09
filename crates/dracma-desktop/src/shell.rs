@@ -49,6 +49,12 @@ pub struct Shell {
     pub(crate) highlight_seconds: Cell<u32>,
     pub(crate) accounts: RefCell<AccountsView>,
     pub(crate) reports: RefCell<ReportsView>,
+    /// O endereço do projeto mostrado (vazio: o primeiro) e se a conferência visual já abriu a janela pedida.
+    pub(crate) projects_address: RefCell<String>,
+    pub(crate) projects_snapshot: Cell<bool>,
+    /// Os grupos abertos da lista de projetos e a última página lida (a lista se redesenha sem ir ao servidor).
+    pub(crate) projects_open: RefCell<std::collections::HashSet<String>>,
+    pub(crate) projects_page: RefCell<Option<crate::projects::Page>>,
     pub(crate) statement: RefCell<StatementUi>,
     pub(crate) entry_edit: RefCell<EntryEdit>,
     theme: Cell<Theme>,
@@ -372,6 +378,10 @@ pub fn build(app: Application, config: &Config) {
             highlight_seconds: Cell::new(HIGHLIGHT_SECONDS),
             accounts: RefCell::new(AccountsView::default()),
             reports: RefCell::new(ReportsView::default()),
+            projects_address: RefCell::new(String::new()),
+            projects_snapshot: Cell::new(false),
+            projects_open: RefCell::new(std::collections::HashSet::new()),
+            projects_page: RefCell::new(None),
             statement: RefCell::new(StatementUi::default()),
             entry_edit: RefCell::new(EntryEdit::default()),
             theme: Cell::new(theme),
@@ -662,6 +672,7 @@ impl Shell {
             Screen::Statement => self.load_statement(),
             Screen::Installments => self.load_installments(),
             Screen::Evolution | Screen::NetWorth => self.load_report(),
+            Screen::Projects => self.load_projects(),
             Screen::Settings => self.settings_page(),
             screen => self.placeholder(screen),
         }
