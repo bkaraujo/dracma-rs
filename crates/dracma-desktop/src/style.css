@@ -184,3 +184,18 @@ scrolledwindow scrollbar.vertical slider:hover { background: alpha(@text, 0.55);
 .dr-edit label { font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 13px; }
 .dr-edit label, .dr-edit:hover label { color: @warn; }
 .dr-edit:disabled label { opacity: 0.4; }
+
+/* Relatórios (Evolução e Patrimônio) */
+.dr-rcell { padding: 0 4px; min-height: 0; border-radius: 6px; border: none; box-shadow: none; background: none; }
+.dr-rcell:hover { background: alpha(@text, 0.08); }
+.dr-report-total { background: alpha(@text, 0.05); border-radius: 8px; }
+.dr-plain-amount, label.dr-plain-amount { color: @text; }
+
+.dr-rtext { font-size: 13px; }
+.dr-r-income { background: alpha(@info, 0.07); }
+.dr-r-expense { background: alpha(@danger, 0.07); }
+
+/* Grade dos relatórios: linhas com respiro e um filete entre elas, para o olho seguir a linha até o fim. */
+.dr-rrow { padding: 13px 6px; border-bottom: 1px solid alpha(@text, 0.12); border-radius: 0; }
+.dr-rshare { margin-top: 3px; }
+.dr-rrow:hover { background: alpha(@text, 0.06); }

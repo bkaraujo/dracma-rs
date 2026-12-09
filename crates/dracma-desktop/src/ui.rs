@@ -62,3 +62,14 @@ pub const W_PROJ: i32 = 120;
 pub const W_AMT: i32 = 120;
 pub const W_PAID: i32 = 90;
 pub const W_ACT: i32 = 100;
+
+// Relatórios (Evolução e Patrimônio): larguras das colunas, em px
+
+/// A coluna do nome da conta.
+pub const R_LABEL: i32 = 190;
+/// Cada coluna de mês.
+pub const R_MONTH: i32 = 98;
+/// A coluna do total (ou da variação).
+pub const R_TOTAL: i32 = 108;
+/// A coluna da média.
+pub const R_AVERAGE: i32 = 100;

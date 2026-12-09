@@ -700,6 +700,15 @@ impl Shell {
             }
             "statement" => self.show(crate::screen::Screen::Statement),
             "installments" => self.show(crate::screen::Screen::Installments),
+            "evolution" => self.show(crate::screen::Screen::Evolution),
+            "net-worth" => self.show(crate::screen::Screen::NetWorth),
+            "evolution-drill" | "net-worth-drill" => {
+                self.show(if step == "evolution-drill" {
+                    crate::screen::Screen::Evolution
+                } else {
+                    crate::screen::Screen::NetWorth
+                });
+            }
             "entry" | "entry-delete" | "entry-edit" | "entry-reverse" | "entry-long" => {
                 let delete = step == "entry-delete";
                 let mode = match step {

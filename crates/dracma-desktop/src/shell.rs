@@ -8,6 +8,7 @@ use crate::accounts::AccountsView;
 use crate::api::{Api, ApiError, Level};
 use crate::config::Config;
 use crate::entry::EntryEdit;
+use crate::reports::ReportsView;
 use crate::screen::Screen;
 use crate::settings;
 use crate::statement::StatementUi;
@@ -47,6 +48,7 @@ pub struct Shell {
     pub(crate) toast_seconds: Cell<u32>,
     pub(crate) highlight_seconds: Cell<u32>,
     pub(crate) accounts: RefCell<AccountsView>,
+    pub(crate) reports: RefCell<ReportsView>,
     pub(crate) statement: RefCell<StatementUi>,
     pub(crate) entry_edit: RefCell<EntryEdit>,
     theme: Cell<Theme>,
@@ -369,6 +371,7 @@ pub fn build(app: Application, config: &Config) {
             toast_seconds: Cell::new(TOAST_SECONDS),
             highlight_seconds: Cell::new(HIGHLIGHT_SECONDS),
             accounts: RefCell::new(AccountsView::default()),
+            reports: RefCell::new(ReportsView::default()),
             statement: RefCell::new(StatementUi::default()),
             entry_edit: RefCell::new(EntryEdit::default()),
             theme: Cell::new(theme),
@@ -658,6 +661,7 @@ impl Shell {
             Screen::Accounts => self.load_accounts(),
             Screen::Statement => self.load_statement(),
             Screen::Installments => self.load_installments(),
+            Screen::Evolution | Screen::NetWorth => self.load_report(),
             Screen::Settings => self.settings_page(),
             screen => self.placeholder(screen),
         }
@@ -759,14 +763,14 @@ impl Shell {
             }
         }
         match keyval {
-            key::ESCAPE if self.screen.get().periodic() => {
+            key::ESCAPE => {
                 if !self.entry_back() {
                     return false;
                 }
             }
             // Alt+← volta dos detalhes da transação; fora deles (e nas outras telas) muda o mês.
             key::LEFT if modifiers.alt() => {
-                if !(self.screen.get().periodic() && self.entry_back()) {
+                if !self.entry_back() {
                     self.move_period(-1);
                 }
             }
