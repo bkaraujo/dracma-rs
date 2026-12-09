@@ -236,3 +236,12 @@ pub(crate) fn text_rows(column: &str, values: &[&str]) -> Vec<u8> {
     protocol::frame(&mut out, b'Z', b"I");
     out
 }
+
+/// Um `DataSource` de `min`..`max` conexões no banco de `config`.
+pub(crate) fn datasource(config: &Config, min: usize, max: usize) -> super::datasource::DataSource {
+    super::datasource::DataSource::new(
+        config.clone(),
+        super::pool::PoolConfig::new("test", min, max),
+    )
+    .expect("datasource")
+}
