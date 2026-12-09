@@ -20,7 +20,7 @@ botão leva o código do glifo e a classe da fonte (`dr-fa` na barra lateral; `d
 | Ação | Ícone | Glifo | Onde |
 |---|---|---|---|
 | **Excluir** | lixeira (`trash-can`) | `\u{f2ed}` (`ui::TRASH`) | toda exclusão: linha do extrato, conta, linha e estorno do lançamento |
-| **Editar** | lápis (`pencil`) | `\u{f303}` (`ui::EDIT`) | Plano de Contas e Parcelamentos |
+| **Editar** | lápis (`pencil`) | `\u{f303}` (`ui::EDIT`) | Plano de Contas (as tabelas de lançamentos não têm) |
 | Plano de Contas | `sitemap` | `\u{f0e8}` | barra lateral |
 | Extrato | `file-invoice` | `\u{f570}` | barra lateral |
 | Parcelamentos | `credit-card` | `\u{f09d}` | barra lateral |
@@ -31,10 +31,16 @@ botão leva o código do glifo e a classe da fonte (`dr-fa` na barra lateral; `d
 | Importação | `file-import` | `\u{f56f}` | barra lateral |
 | Configuração | `gear` | `\u{f013}` | barra lateral |
 
+### O lápis é o padrão de edição
+
+- **Todo ícone de editar é o lápis**, com a constante `ui::EDIT` e a classe `dr-edit`.
+- **Cor:** sempre amarela (`@warn`), em repouso e ao passar o mouse; desabilitado, fica esmaecido.
+- **A dica nomeia o registro:** `Editar lançamento "Descrição"`.
+
 ### A lixeira é o padrão de exclusão
 
 - **Todo ícone de excluir é a lixeira**, usando a constante `ui::TRASH` e a classe `dr-trash`. Não troque por "✕".
-- **Cor:** neutra em repouso e vermelha (`@danger`) ao passar o mouse (`dr-danger-icon`).
+- **Cor:** sempre vermelha (`@danger`, classe `dr-danger-icon`), em repouso e ao passar o mouse; desabilitada, fica esmaecida.
 - **A dica diz o que será excluído:** `Excluir lançamento "Descrição"`, `Excluir <conta>`; nunca só "Excluir".
 - **Bloqueada, mas visível:** quando a posição está fechada ou a conta não permite, o ícone fica desabilitado e a dica traz o
   motivo (como em `CRUD.md`).
@@ -54,8 +60,8 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 
 - **Uma só tabela** (`statement::lines_table`) serve às duas telas. Colunas: DATA, CONTA, DESCRIÇÃO, VALOR e as ações.
 - **Clicar na linha abre o lançamento**, e o "Voltar" (ou Esc / Alt+←) traz de volta à tela de origem.
-- **Ações da linha:** no **Extrato** só a lixeira (editar se faz nos detalhes do lançamento); nos **Parcelamentos** o lápis
-  e a lixeira.
+- **Ação da linha:** só a lixeira, no Extrato e nos Parcelamentos. Não há lápis: editar se faz nos detalhes do lançamento,
+  que a linha abre ao ser clicada.
 - **Valores à direita**, com sinal e cor (nunca só a cor).
 - **Selos:** `x/y` é a parcela do mês do período. `▶ x/y` (cor de destaque) é a que começa no mês e `■ x/y` (vermelho) a que
   termina; as do meio têm borda discreta. A dica traz o texto longo do servidor.

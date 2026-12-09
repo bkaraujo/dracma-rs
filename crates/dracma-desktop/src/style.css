@@ -97,7 +97,8 @@ headerbar windowcontrols button { color: @text; background: alpha(@text, 0.08); 
 .dr-icon label { color: @muted; }
 .dr-icon:hover { background: alpha(@text, 0.1); }
 .dr-icon:hover label { color: @accent; }
-.dr-danger-icon:hover label { color: @danger; }
+.dr-danger-icon label, .dr-danger-icon:hover label { color: @danger; }
+.dr-danger-icon:disabled label { opacity: 0.4; }
 
 /* Janelas: campos, erros, botão destrutivo. */
 .dr-field-label { font-size: 13px; font-weight: 600; color: @muted; }
@@ -181,3 +182,5 @@ scrolledwindow scrollbar.vertical slider:hover { background: alpha(@text, 0.55);
 .dr-fact label.dr-t-rest { color: @violet; }
 .dr-trash label { font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 13px; }
 .dr-edit label { font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 13px; }
+.dr-edit label, .dr-edit:hover label { color: @warn; }
+.dr-edit:disabled label { opacity: 0.4; }

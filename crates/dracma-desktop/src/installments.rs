@@ -97,7 +97,7 @@ impl Shell {
         ));
         totals.append(total("Total a pagar", &money(&view.to_pay, "dr-t-rest")));
         self.body.append(totals);
-        let table = crate::statement::lines_table(&self.me, &view.lines, &view.empty, true);
+        let table = crate::statement::lines_table(&self.me, &view.lines, &view.empty);
         self.body
             .append(Widget::scrolled_bar(table).expand(true, true));
     }

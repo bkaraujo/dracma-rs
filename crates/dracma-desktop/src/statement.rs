@@ -103,7 +103,7 @@ fn summary(title: &str, part: &Summary) -> Widget {
 }
 
 /// A linha de um lançamento: data, conta, descrição (contrapartes, selos e a descrição pequena) e valor.
-fn line_row(me: &Weak<Shell>, line: &Line, edit: bool) -> Widget {
+fn line_row(me: &Weak<Shell>, line: &Line) -> Widget {
     let row = Widget::hbox(8).class("dr-line");
     if line.planned {
         let _ = row.class("dr-planned");
@@ -164,7 +164,7 @@ fn line_row(me: &Weak<Shell>, line: &Line, edit: bool) -> Widget {
     );
     row.append(text);
     row.append(cell(amount(&line.value), 130));
-    row.append(line_actions(me, line, edit));
+    row.append(line_actions(me, line));
     // A linha toda abre o lançamento (os ícones têm o próprio clique).
     let (weak, id) = (me.clone(), line.id.clone());
     row.on_press(move || {
@@ -195,13 +195,11 @@ fn badge_chip(badge: &Badge) -> Widget {
     }
 }
 
-/// Os ícones de uma linha: editar (só se `edit`; o extrato não o mostra) e excluir; bloqueados (e com o motivo na dica) quando a posição está fechada.
-fn line_actions(me: &Weak<Shell>, line: &Line, edit: bool) -> Widget {
-    let box_ = Widget::hbox(2)
-        .min_width(if edit { 64 } else { 32 })
-        .expand(false, false);
+/// O ícone de uma linha: excluir (a lixeira); bloqueado, com o motivo na dica, quando a posição está fechada. Editar não tem
+/// ícone: clicar na linha abre o lançamento, e é nos detalhes que se edita.
+fn line_actions(me: &Weak<Shell>, line: &Line) -> Widget {
+    let box_ = Widget::hbox(2).min_width(32).expand(false, false);
     let reason = line.locked.clone().unwrap_or_default();
-    let edit_tip = format!("Editar lançamento \"{}\"", line.description);
     let delete_tip = format!("Excluir lançamento \"{}\"", line.description);
     let open = |glyph: &str, tip: &str, enabled: bool, run: Box<dyn Fn(&Shell)>| {
         let weak = me.clone();
@@ -215,19 +213,6 @@ fn line_actions(me: &Weak<Shell>, line: &Line, edit: bool) -> Widget {
         button.set_sensitive(enabled);
         button
     };
-    let editable = line.actions == "all" || line.actions == "edit";
-    let id = line.id.clone();
-    if edit {
-        box_.append(
-            open(
-                crate::ui::EDIT,
-                &edit_tip,
-                editable,
-                Box::new(move |shell| shell.open_entry(&id)),
-            )
-            .class("dr-edit"),
-        );
-    }
     let deletable = line.actions == "all";
     let id = line.id.clone();
     let delete = open(
@@ -242,9 +227,8 @@ fn line_actions(me: &Weak<Shell>, line: &Line, edit: bool) -> Widget {
     box_
 }
 
-/// A tabela de lançamentos (cabeçalho, linhas ou a mensagem de vazio); serve ao extrato e aos parcelamentos. `edit`: mostra
-/// o ícone de editar (os parcelamentos sim; o extrato não, pois clicar na linha já abre o lançamento).
-pub(crate) fn lines_table(me: &Weak<Shell>, lines: &[Line], empty: &str, edit: bool) -> Widget {
+/// A tabela de lançamentos (cabeçalho, linhas ou a mensagem de vazio); serve ao extrato e aos parcelamentos.
+pub(crate) fn lines_table(me: &Weak<Shell>, lines: &[Line], empty: &str) -> Widget {
     let table = Widget::vbox(0).class("dr-card").class("dr-lines");
     let head = Widget::hbox(8).class("dr-line-head");
     head.append(cell(Widget::label("DATA").left(), 96));
@@ -261,7 +245,7 @@ pub(crate) fn lines_table(me: &Weak<Shell>, lines: &[Line], empty: &str, edit: b
         table.append(Widget::label(empty).class("dr-muted").left());
     }
     for line in lines {
-        table.append(line_row(me, line, edit));
+        table.append(line_row(me, line));
     }
     table
 }
@@ -278,7 +262,7 @@ fn fill_pane(me: &Weak<Shell>, pane: Widget, ledger: Option<&Ledger>) {
     summaries.append(summary("Realizado + planejado", &ledger.projected));
     pane.append(summaries);
 
-    let table = lines_table(me, &ledger.lines, &ledger.empty, false);
+    let table = lines_table(me, &ledger.lines, &ledger.empty);
     // A tabela rola sozinha, com a própria barra (a página do extrato não rola).
     pane.append(Widget::scrolled_bar(table).expand(true, true));
 }
