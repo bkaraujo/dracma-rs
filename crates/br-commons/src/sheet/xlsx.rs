@@ -1,0 +1,382 @@
+//! `XLSX` (Office Open XML): ZIP com `workbook.xml`, `sharedStrings.xml`, `styles.xml` e uma parte por aba.
+
+use super::xml::{self, Event, unescape_ooxml};
+use super::zip::{Archive, ZipError};
+use super::{
+    Cell, Sheet, SheetError, Workbook, builtin_is_date, code_is_date, serial_to_date_time,
+};
+use std::collections::HashMap;
+
+/// Limites do Excel; o que passar disso é arquivo quebrado.
+const MAX_ROWS: usize = 1_048_576;
+const MAX_COLUMNS: usize = 16_384;
+
+pub(super) fn read(bytes: &[u8]) -> Result<Workbook, SheetError> {
+    let archive = Archive::open(bytes).map_err(|error| match error {
+        ZipError::NotZip => SheetError::Format,
+        other => SheetError::corrupt(other.to_string()),
+    })?;
+    if !archive.contains("xl/workbook.xml") {
+        return Err(SheetError::Format);
+    }
+    let part = |name: &str| -> Result<Option<Vec<Event>>, SheetError> {
+        if !archive.contains(name) {
+            return Ok(None);
+        }
+        let data = archive
+            .read(name)
+            .map_err(|error| SheetError::corrupt(format!("{name}: {error}")))?;
+        let text = String::from_utf8_lossy(&data);
+        xml::tokenize(&text)
+            .map(Some)
+            .ok_or_else(|| SheetError::corrupt(format!("{name}: malformed xml")))
+    };
+    let workbook = part("xl/workbook.xml")?.ok_or(SheetError::Format)?;
+    let rels = part("xl/_rels/workbook.xml.rels")?
+        .map(|events| relationships(&events))
+        .unwrap_or_default();
+    let strings = part("xl/sharedStrings.xml")?
+        .map(|events| shared_strings(&events))
+        .unwrap_or_default();
+    let date_styles = part("xl/styles.xml")?
+        .map(|events| date_styles(&events))
+        .unwrap_or_default();
+    let date1904 = workbook.iter().any(|event| {
+        matches!(event, Event::Start { name, .. } if name == "workbookPr")
+            && matches!(event.attr("date1904"), Some("1" | "true"))
+    });
+
+    let mut sheets = Vec::new();
+    for event in &workbook {
+        if !matches!(event, Event::Start { name, .. } if name == "sheet") {
+            continue;
+        }
+        let name = event.attr("name").unwrap_or_default().to_owned();
+        let hidden = matches!(event.attr("state"), Some("hidden" | "veryHidden"));
+        let target = event
+            .attr("id")
+            .and_then(|id| rels.get(id))
+            .ok_or_else(|| SheetError::corrupt(format!("sheet {name}: no relationship")))?;
+        let events = part(target)?
+            .ok_or_else(|| SheetError::corrupt(format!("sheet {name}: part {target} missing")))?;
+        let mut sheet = Sheet::new(name, hidden);
+        read_sheet(&events, &strings, &date_styles, date1904, &mut sheet)?;
+        sheets.push(sheet);
+    }
+    Ok(Workbook { sheets })
+}
+
+/// `rId` para o caminho da parte dentro do ZIP.
+fn relationships(events: &[Event]) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for event in events {
+        if matches!(event, Event::Start { name, .. } if name == "Relationship")
+            && let (Some(id), Some(target)) = (event.attr("Id"), event.attr("Target"))
+        {
+            let path = match target.strip_prefix('/') {
+                Some(absolute) => absolute.to_owned(),
+                None => format!("xl/{target}"),
+            };
+            map.insert(id.to_owned(), path);
+        }
+    }
+    map
+}
+
+/// O texto de cada `<si>`: os `<t>` (de `<r>` também), sem o fonético (`<rPh>`).
+fn shared_strings(events: &[Event]) -> Vec<String> {
+    let mut strings = Vec::new();
+    let mut current = String::new();
+    let (mut in_si, mut in_t, mut in_phonetic) = (false, false, false);
+    for event in events {
+        match event {
+            Event::Start { name, .. } => match name.as_str() {
+                "si" => (in_si, current) = (true, String::new()),
+                "rPh" => in_phonetic = true,
+                "t" => in_t = true,
+                _ => {}
+            },
+            Event::End { name } => match name.as_str() {
+                "si" => {
+                    in_si = false;
+                    strings.push(unescape_ooxml(&current));
+                }
+                "rPh" => in_phonetic = false,
+                "t" => in_t = false,
+                _ => {}
+            },
+            Event::Text(text) if in_si && in_t && !in_phonetic => current.push_str(text),
+            Event::Text(_) => {}
+        }
+    }
+    strings
+}
+
+/// Para cada `xf` de `cellXfs`: se o formato dele é de data/hora.
+fn date_styles(events: &[Event]) -> Vec<bool> {
+    let mut codes: HashMap<u32, String> = HashMap::new();
+    let mut styles = Vec::new();
+    let mut in_xfs = false;
+    for event in events {
+        match event {
+            Event::Start { name, .. } if name == "numFmt" => {
+                if let (Some(id), Some(code)) = (
+                    event.attr("numFmtId").and_then(|id| id.parse().ok()),
+                    event.attr("formatCode"),
+                ) {
+                    codes.insert(id, code.to_owned());
+                }
+            }
+            Event::Start { name, .. } if name == "cellXfs" => in_xfs = true,
+            Event::End { name } if name == "cellXfs" => in_xfs = false,
+            Event::Start { name, .. } if name == "xf" && in_xfs => {
+                let id: u32 = event
+                    .attr("numFmtId")
+                    .and_then(|id| id.parse().ok())
+                    .unwrap_or(0);
+                styles.push(
+                    codes
+                        .get(&id)
+                        .map_or_else(|| builtin_is_date(id), |code| code_is_date(code)),
+                );
+            }
+            _ => {}
+        }
+    }
+    styles
+}
+
+/// `B12` em (linha 11, coluna 1), de 0; `None` se não for uma referência dentro dos limites.
+fn parse_ref(reference: &str) -> Option<(usize, usize)> {
+    let letters = reference
+        .bytes()
+        .take_while(u8::is_ascii_alphabetic)
+        .count();
+    if letters == 0 {
+        return None;
+    }
+    let column = reference.as_bytes()[..letters]
+        .iter()
+        .try_fold(0usize, |acc, letter| {
+            acc.checked_mul(26)?
+                .checked_add(usize::from(letter.to_ascii_uppercase() - b'A' + 1))
+        })?;
+    let row: usize = reference[letters..].parse().ok()?;
+    ((1..=MAX_ROWS).contains(&row) && (1..=MAX_COLUMNS).contains(&column))
+        .then_some((row - 1, column - 1))
+}
+
+/// A célula em curso: tipo (`t`), se o estilo é de data, `<v>` e texto de `<is>`.
+struct Pending {
+    kind: String,
+    is_date: bool,
+    value: String,
+    inline: String,
+}
+
+fn read_sheet(
+    events: &[Event],
+    strings: &[String],
+    date_styles: &[bool],
+    date1904: bool,
+    sheet: &mut Sheet,
+) -> Result<(), SheetError> {
+    let (mut row, mut column) = (0usize, 0usize);
+    let mut next_row = 0usize;
+    let mut cell: Option<Pending> = None;
+    let (mut in_v, mut in_is_t, mut in_inline) = (false, false, false);
+    for event in events {
+        match event {
+            Event::Start { name, .. } => match name.as_str() {
+                "row" => {
+                    row = event
+                        .attr("r")
+                        .and_then(|r| r.parse::<usize>().ok())
+                        .map_or(next_row, |r| r.saturating_sub(1));
+                    if row >= MAX_ROWS {
+                        return Err(SheetError::corrupt("row out of range"));
+                    }
+                    next_row = row + 1;
+                    column = 0;
+                }
+                "c" => {
+                    if let Some(at) = event.attr("r").and_then(parse_ref) {
+                        (row, column) = at;
+                    } else if column >= MAX_COLUMNS {
+                        return Err(SheetError::corrupt("column out of range"));
+                    }
+                    let style: usize = event.attr("s").and_then(|s| s.parse().ok()).unwrap_or(0);
+                    cell = Some(Pending {
+                        kind: event.attr("t").unwrap_or("n").to_owned(),
+                        is_date: date_styles.get(style).copied().unwrap_or(false),
+                        value: String::new(),
+                        inline: String::new(),
+                    });
+                }
+                "v" => in_v = true,
+                "is" => in_inline = true,
+                "t" if in_inline => in_is_t = true,
+                _ => {}
+            },
+            Event::End { name } => match name.as_str() {
+                "v" => in_v = false,
+                "is" => in_inline = false,
+                "t" => in_is_t = false,
+                "c" => {
+                    if let Some(pending) = cell.take() {
+                        let parsed = finish(&pending, strings, date1904);
+                        if parsed != Cell::Empty {
+                            sheet.set(row, column, parsed);
+                        }
+                        column += 1;
+                    }
+                }
+                _ => {}
+            },
+            Event::Text(text) => {
+                if let Some(pending) = cell.as_mut() {
+                    if in_v {
+                        pending.value.push_str(text);
+                    } else if in_is_t {
+                        pending.inline.push_str(text);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn finish(pending: &Pending, strings: &[String], date1904: bool) -> Cell {
+    let value = pending.value.trim();
+    match pending.kind.as_str() {
+        "s" => value
+            .parse::<usize>()
+            .ok()
+            .and_then(|index| strings.get(index))
+            .map_or(Cell::Empty, |text| Cell::Text(text.clone())),
+        "str" => Cell::Text(unescape_ooxml(&pending.value)),
+        "inlineStr" => Cell::Text(unescape_ooxml(&pending.inline)),
+        "b" => Cell::Bool(value == "1" || value.eq_ignore_ascii_case("true")),
+        "e" => Cell::Error(value.to_owned()),
+        "d" => crate::chrono::Date::parse_iso(value.get(..10).unwrap_or(value))
+            .and_then(|date| crate::chrono::DateTime::new(date, 0, 0, 0, 0))
+            .map_or_else(|| Cell::Text(value.to_owned()), Cell::DateTime),
+        _ => match value.parse::<f64>() {
+            Ok(number) if pending.is_date => {
+                serial_to_date_time(number, date1904).map_or(Cell::Number(number), Cell::DateTime)
+            }
+            Ok(number) => Cell::Number(number),
+            Err(_) => Cell::Empty,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::expected_book;
+    use super::super::zip::stored_zip;
+    use super::super::{Cell, SheetError, read};
+
+    #[test]
+    fn libreoffice_xlsx() {
+        let workbook =
+            read(include_bytes!("fixtures/book.xlsx")).unwrap_or_else(|error| panic!("{error}"));
+        expected_book(&workbook);
+    }
+
+    fn book(sheet_xml: &str, shared: &str, styles: &str, workbook_pr: &str) -> Vec<u8> {
+        let workbook = format!(
+            "<workbook xmlns=\"x\" xmlns:r=\"r\">{workbook_pr}<sheets><sheet name=\"A\" sheetId=\"1\" r:id=\"rId1\"/>\
+             <sheet name=\"H\" sheetId=\"2\" state=\"hidden\" r:id=\"rId2\"/></sheets></workbook>"
+        );
+        let rels = "<Relationships><Relationship Id=\"rId1\" Target=\"worksheets/s1.xml\"/>\
+                    <Relationship Id=\"rId2\" Target=\"/xl/worksheets/s2.xml\"/></Relationships>";
+        stored_zip(&[
+            ("xl/workbook.xml", workbook.as_bytes()),
+            ("xl/_rels/workbook.xml.rels", rels.as_bytes()),
+            ("xl/sharedStrings.xml", shared.as_bytes()),
+            ("xl/styles.xml", styles.as_bytes()),
+            ("xl/worksheets/s1.xml", sheet_xml.as_bytes()),
+            (
+                "xl/worksheets/s2.xml",
+                b"<worksheet><sheetData/></worksheet>",
+            ),
+        ])
+    }
+
+    #[test]
+    fn every_cell_type_by_hand() {
+        let sheet = "<worksheet><sheetData><row r=\"2\">\
+            <c r=\"B2\" t=\"inlineStr\"><is><t>em linha</t></is></c>\
+            <c t=\"str\"><f>1+1</f><v>cru_x000D_</v></c>\
+            <c t=\"b\"><v>1</v></c><c t=\"e\"><v>#DIV/0!</v></c>\
+            <c s=\"1\"><v>44927.75</v></c><c s=\"0\"><v>1e3</v></c>\
+            <c r=\"J2\" t=\"s\"><v>1</v></c><c t=\"d\"><v>2026-03-04T10:00:00Z</v></c></row>\
+            <row><c><v>7</v></c></row></sheetData></worksheet>";
+        let shared = "<sst><si><t>zero</t></si><si><r><t>com </t></r><r><t>ricos</t></r><rPh><t>x</t></rPh></si></sst>";
+        let styles = "<styleSheet><numFmts><numFmt numFmtId=\"164\" formatCode=\"dd/mm/yy\"/></numFmts>\
+                      <cellXfs><xf numFmtId=\"0\"/><xf numFmtId=\"164\"/></cellXfs></styleSheet>";
+        let workbook =
+            read(&book(sheet, shared, styles, "")).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(workbook.sheets().len(), 2);
+        assert!(workbook.sheets()[1].is_hidden() && !workbook.sheets()[0].is_hidden());
+        let a = &workbook.sheets()[0];
+        let row: Vec<String> = a.rows()[1].iter().map(Cell::text).collect();
+        assert_eq!(
+            row,
+            [
+                "",
+                "em linha",
+                "cru\r",
+                "TRUE",
+                "#DIV/0!",
+                "2023-01-01T18:00:00",
+                "1000",
+                "",
+                "",
+                "com ricos",
+                "2026-03-04T00:00:00"
+            ]
+        );
+        assert_eq!(a.cell(2, 0), &Cell::Number(7.0));
+    }
+
+    #[test]
+    fn the_1904_epoch() {
+        let sheet =
+            "<worksheet><sheetData><row><c s=\"1\"><v>0</v></c></row></sheetData></worksheet>";
+        let styles =
+            "<styleSheet><cellXfs><xf numFmtId=\"0\"/><xf numFmtId=\"14\"/></cellXfs></styleSheet>";
+        let workbook = read(&book(
+            sheet,
+            "<sst/>",
+            styles,
+            "<workbookPr date1904=\"1\"/>",
+        ))
+        .unwrap_or_default();
+        assert_eq!(
+            workbook.sheets()[0].cell(0, 0).text(),
+            "1904-01-01T00:00:00"
+        );
+    }
+
+    #[test]
+    fn broken_packages() {
+        let no_workbook = stored_zip(&[("a.txt", b"x")]);
+        assert_eq!(read(&no_workbook).unwrap_err(), SheetError::Format);
+        let mut cut = include_bytes!("fixtures/book.xlsx").to_vec();
+        cut.truncate(cut.len() / 2);
+        assert!(matches!(
+            read(&cut),
+            Err(SheetError::Format | SheetError::Corrupt(_))
+        ));
+        let bad_sheet = book(
+            "<worksheet><sheetData><row r=\"2000000\"><c/></row></sheetData></worksheet>",
+            "<sst/>",
+            "<styleSheet/>",
+            "",
+        );
+        assert!(matches!(read(&bad_sheet), Err(SheetError::Corrupt(_))));
+    }
+}
