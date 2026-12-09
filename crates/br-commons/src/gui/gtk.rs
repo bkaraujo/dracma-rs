@@ -381,6 +381,14 @@ impl Widget {
         Self(button)
     }
 
+    /// Botão cujo conteúdo é `child` (um widget qualquer, no lugar do texto).
+    pub fn button_with(child: Self, on_click: impl Fn() + 'static) -> Self {
+        let button = Self::button("", on_click);
+        // SAFETY: `button.0` é um botão vivo e `child.0` um widget novo, que passa a ser filho dele.
+        unsafe { gtk_button_set_child(button.0, child.0) };
+        button
+    }
+
     /// Botão com um ícone (`glyph`, de uma fonte de ícones: classe `dr-fa`) e o texto ao lado, alinhados à esquerda.
     pub fn icon_button(glyph: &str, value: &str, on_click: impl Fn() + 'static) -> Self {
         let button = Self::button("", on_click);
@@ -698,6 +706,14 @@ impl Widget {
         Self(scroll)
     }
 
+    /// Área rolável nos dois sentidos (a horizontal só aparece se o conteúdo for mais largo) com `child` dentro.
+    pub fn scrolled_grid(child: Self) -> Self {
+        let scroll = Self::scrolled_bar(child);
+        // SAFETY: `scroll.0` é uma área rolável viva; política 1 = AUTOMATIC.
+        unsafe { gtk_scrolled_window_set_policy(scroll.0, 1, 1) };
+        scroll
+    }
+
     /// Área rolável vertical com a barra de rolagem sempre visível (não some quando o mouse sai), como a das listas da web.
     pub fn scrolled_bar(child: Self) -> Self {
         let scroll = Self::scrolled(child);
@@ -853,6 +869,20 @@ impl Widget {
     pub fn min_width(self, width: i32) -> Self {
         // SAFETY: widget vivo; -1 deixa a altura livre.
         unsafe { gtk_widget_set_size_request(self.0, width, -1) };
+        self
+    }
+
+    /// Largura e altura atuais do widget, em px (0 enquanto não foi desenhado).
+    pub fn size(self) -> (i32, i32) {
+        // SAFETY: widget vivo.
+        unsafe { (gtk_widget_get_width(self.0), gtk_widget_get_height(self.0)) }
+    }
+
+    /// Altura mínima em px.
+    #[must_use]
+    pub fn min_height(self, height: i32) -> Self {
+        // SAFETY: widget vivo; -1 deixa a largura livre.
+        unsafe { gtk_widget_set_size_request(self.0, -1, height) };
         self
     }
 

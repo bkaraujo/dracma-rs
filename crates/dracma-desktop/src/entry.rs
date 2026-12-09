@@ -169,6 +169,8 @@ fn wide_cell(content: Widget, width: i32) -> Widget {
 impl Shell {
     /// Abre os detalhes do lançamento `id` no corpo da tela, em modo leitura.
     pub(crate) fn open_entry(&self, id: &str) {
+        // Vindo de uma janela (os movimentos de um relatório): ela fecha e o lançamento ocupa a tela.
+        self.close_dialog();
         self.show_entry(id, Mode::View, None);
     }
 

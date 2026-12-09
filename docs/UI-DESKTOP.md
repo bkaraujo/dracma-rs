@@ -52,7 +52,7 @@ botão leva o código do glifo e a classe da fonte (`dr-fa` na barra lateral; `d
 
 A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela modal e a janela diz o impacto.
 
-- **Esc cancela a confirmação de exclusão** (diferente dos formulários, onde Esc não fecha, para não perder o digitado).
+- **Esc cancela a confirmação de exclusão** (e fecha as janelas só de leitura, como a dos relatórios) (diferente dos formulários, onde Esc não fecha, para não perder o digitado).
   Cancelar é seguro: nada foi alterado.
 - A janela de exclusão chama `cancel_on_escape()` depois de abrir; vale também quando ela volta com o erro do servidor.
 - O botão principal é destrutivo (`dr-danger`) e leva o nome da ação ("Excluir", "Mover e excluir").
@@ -75,6 +75,21 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 | Total que saiu | vermelho (`danger`) | soma das parcelas que **terminam** no mês (selo ■) |
 | Total do mês | âmbar (`warn`) | total do servidor |
 | Total a pagar | violeta (`violet`) | total do servidor |
+
+## Relatórios (Evolução e Patrimônio)
+
+- **Uma só grade em árvore** (`reports.rs`) serve às duas telas: conta, um valor por mês e, no fim, o total (Evolução: total e
+  média; Patrimônio: variação). A linha "PATRIMÔNIO LÍQUIDO" abre o Patrimônio.
+- **Filtros no cabeçalho, à direita:** ANO, MÊS e MESES; na Evolução, também "Considerar planejados". Mudar qualquer um lê o
+  relatório de novo. O padrão vem do servidor.
+- **Grupos:** as raízes (Receita e Despesa; Ativo e Passivo) abrem na primeira vez; cada tela lembra os seus grupos abertos
+  (`evolution-open`, `net-worth-open` no `config.yaml`). Linhas de receita e ativo levam um fundo azulado; as de despesa e passivo,
+  avermelhado.
+- **Valores:** traço (`—`) quando zero. Na Evolução, o valor e a participação na receita embaixo, sem cor. No Patrimônio, verde
+  (`better`) ou vermelho (`worse`) conforme o servidor diz; sem marca, a cor do texto.
+- **Clicar num valor abre uma janela só de leitura** com o que o compõe: na Evolução, as transações e o total; no Patrimônio, saldo
+  anterior, entradas, saídas, saldo final e as linhas (a mesma tabela do Extrato). Esc e "Fechar" a fecham. Clicar numa linha do
+  Patrimônio abre o lançamento; a lixeira exclui (e o relatório é lido de novo).
 
 ## Barra lateral
 

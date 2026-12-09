@@ -66,8 +66,12 @@ impl Shell {
 
     /// Lê de novo a lista da tela atual depois de uma mudança (exclusão): o extrato, mantendo a seleção, ou os parcelamentos.
     pub(crate) fn refresh_lines(&self) {
-        if self.screen.get() == Screen::Installments {
+        let screen = self.screen.get();
+        if screen == Screen::Installments {
             self.load_installments();
+        } else if matches!(screen, Screen::Evolution | Screen::NetWorth) {
+            self.close_dialog();
+            self.load_report();
         } else {
             let address = self.statement.borrow().address.clone();
             self.fetch_statement(address, false);

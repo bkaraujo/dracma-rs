@@ -394,6 +394,22 @@ impl Api {
     ///
     /// # Errors
     /// Como [`Api::get`].
+    /// Lê `GET /api{path}` de um relatório (`/evolucao?ano=…` ou `/patrimonio?ano=…`).
+    ///
+    /// # Errors
+    /// Como [`Api::get`].
+    pub fn report(&self, path: &str) -> Result<Report, ApiError> {
+        Ok(report_of(&self.get(path)?))
+    }
+
+    /// Lê a janela de um valor, no endereço (`href`) que o relatório deu.
+    ///
+    /// # Errors
+    /// Como [`Api::get`]; `Gone` se o valor não existe mais.
+    pub fn drill(&self, href: &str) -> Result<Drill, ApiError> {
+        Ok(drill_of(&self.get(href)?))
+    }
+
     pub fn installments(&self, month: &str) -> Result<Installments, ApiError> {
         Ok(installments_of(
             &self.get_with("/parcelamentos", &[("Periodo", month)])?,
@@ -557,6 +573,89 @@ pub struct Line {
     pub actions: String,
     /// Por que as ações estão bloqueadas.
     pub locked: Option<String>,
+}
+
+/// Um valor de relatório: o texto (vazio = traço), o sinal, a participação na receita, a marca (`better`, `worse`…) e o endereço
+/// da janela que mostra do que ele é feito (vazio se não abre).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Cell {
+    pub text: String,
+    pub negative: bool,
+    pub share: String,
+    pub mark: String,
+    pub href: String,
+}
+
+/// Uma linha de relatório (uma conta): os valores de cada mês, o total (ou a variação) e a média.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportRow {
+    pub id: String,
+    pub parent: String,
+    pub depth: usize,
+    pub label: String,
+    pub branch: bool,
+    /// `income` ou `expense`.
+    pub kind: String,
+    pub cells: Vec<Cell>,
+    pub total: Cell,
+    pub average: Option<Cell>,
+}
+
+/// O que os filtros de um relatório oferecem e o que está escolhido.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Filters {
+    pub year: i32,
+    pub month: i32,
+    pub span: i32,
+    pub years: Vec<i32>,
+    pub spans: Vec<i32>,
+    pub month_names: Vec<String>,
+}
+
+/// Um relatório (evolução ou patrimônio): filtros, meses, a linha de total (só o patrimônio) e as contas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    pub caption: String,
+    pub planned: bool,
+    pub filters: Filters,
+    pub months: Vec<String>,
+    /// O patrimônio no fim de cada mês (vazio na evolução).
+    pub total: Vec<Cell>,
+    /// A variação do patrimônio no período.
+    pub change: Option<Cell>,
+    pub rows: Vec<ReportRow>,
+}
+
+/// Uma transação que compõe um valor da evolução.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryItem {
+    pub id: String,
+    pub day: String,
+    pub description: String,
+    pub realized: bool,
+    pub amount: Cell,
+}
+
+/// A janela de um valor de relatório: o que o compõe.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)] // um só valor por vez, aberto numa janela
+pub enum Drill {
+    /// Evolução: as transações e o total.
+    Entries {
+        heading: String,
+        items: Vec<EntryItem>,
+        total: Cell,
+    },
+    /// Patrimônio: saldo anterior, entradas, saídas, saldo final e as linhas do período.
+    Movements {
+        heading: String,
+        liability: bool,
+        previous: Cell,
+        captured: Cell,
+        amortized: Cell,
+        balance: Cell,
+        lines: Vec<Line>,
+    },
 }
 
 /// Os parcelamentos do mês: o que a tela diz, os totais e as linhas.
@@ -872,6 +971,129 @@ fn plain_money(cents: i64) -> Money {
     }
 }
 
+/// Um valor `{value, text, …}` (ou nulo, que é traço) como [`Cell`] sem marca.
+fn amount_cell(amount: Option<&Node>) -> Cell {
+    let amount = amount.filter(|a| a.as_map().is_some());
+    Cell {
+        text: amount.map(|a| text_of(Some(a), "text")).unwrap_or_default(),
+        negative: amount.is_some_and(|a| text_of(Some(a), "value").starts_with('-')),
+        ..Cell::default()
+    }
+}
+
+fn cell_of(node: Option<&Node>) -> Cell {
+    Cell {
+        share: text_of(node, "share"),
+        mark: text_of(node, "mark"),
+        href: text_of(node, "href"),
+        ..amount_cell(node.and_then(|node| node.get("amount")))
+    }
+}
+
+fn numbers(node: Option<&Node>, key: &str) -> Vec<i32> {
+    node.and_then(|node| node.get(key))
+        .and_then(Node::as_list)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|n| n.scalar_text().and_then(|t| t.parse().ok()))
+        .collect()
+}
+
+fn texts(node: Option<&Node>, key: &str) -> Vec<String> {
+    node.and_then(|node| node.get(key))
+        .and_then(Node::as_list)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(Node::scalar_text)
+        .collect()
+}
+
+fn cells(node: Option<&Node>, key: &str) -> Vec<Cell> {
+    node.and_then(|node| node.get(key))
+        .and_then(Node::as_list)
+        .unwrap_or_default()
+        .iter()
+        .map(|cell| cell_of(Some(cell)))
+        .collect()
+}
+
+/// Lê `GET /api/evolucao` e `GET /api/patrimonio`.
+fn report_of(tree: &Node) -> Report {
+    let filters = tree.get("filters");
+    let number = |key: &str| text_of(filters, key).parse().unwrap_or_default();
+    Report {
+        caption: text_of(Some(tree), "caption"),
+        planned: text_of(Some(tree), "planned") == "true",
+        filters: Filters {
+            year: number("year"),
+            month: number("month"),
+            span: number("span"),
+            years: numbers(filters, "years"),
+            spans: numbers(filters, "spans"),
+            month_names: texts(filters, "monthNames"),
+        },
+        months: texts(Some(tree), "months"),
+        total: cells(Some(tree), "total"),
+        change: tree.get("change").map(|c| cell_of(Some(c))),
+        rows: tree
+            .get("rows")
+            .and_then(Node::as_list)
+            .unwrap_or_default()
+            .iter()
+            .map(|row| ReportRow {
+                id: text_of(Some(row), "id"),
+                parent: text_of(Some(row), "parent"),
+                depth: text_of(Some(row), "depth").parse().unwrap_or_default(),
+                label: text_of(Some(row), "label"),
+                branch: text_of(Some(row), "branch") == "true",
+                kind: text_of(Some(row), "kind"),
+                cells: cells(Some(row), "cells"),
+                total: cell_of(row.get("total")),
+                average: row
+                    .get("average")
+                    .filter(|a| a.as_map().is_some())
+                    .map(|a| cell_of(Some(a))),
+            })
+            .collect(),
+    }
+}
+
+/// Lê a janela de um valor: `/evolucao/transacoes` (tem `entries`) ou `/patrimonio/movimentos` (tem `lines`).
+fn drill_of(tree: &Node) -> Drill {
+    let heading = text_of(Some(tree), "heading");
+    if let Some(entries) = tree.get("entries").and_then(Node::as_list) {
+        return Drill::Entries {
+            heading,
+            items: entries
+                .iter()
+                .map(|entry| EntryItem {
+                    id: text_of(Some(entry), "id"),
+                    day: text_of(Some(entry), "day"),
+                    description: text_of(Some(entry), "description"),
+                    realized: text_of(Some(entry), "realized") != "false",
+                    amount: amount_cell(entry.get("amount")),
+                })
+                .collect(),
+            total: amount_cell(tree.get("total")),
+        };
+    }
+    Drill::Movements {
+        heading,
+        liability: text_of(Some(tree), "liability") == "true",
+        previous: cell_of(tree.get("previous")),
+        captured: cell_of(tree.get("captured")),
+        amortized: cell_of(tree.get("amortized")),
+        balance: cell_of(tree.get("balance")),
+        lines: tree
+            .get("lines")
+            .and_then(Node::as_list)
+            .unwrap_or_default()
+            .iter()
+            .map(line_of)
+            .collect(),
+    }
+}
+
 /// Lê `GET /api/parcelamentos`.
 fn installments_of(tree: &Node) -> Installments {
     // Entrou: parcelas que começam no mês (selo `first`); saiu: as que terminam nele (selo `last`). Valores absolutos.
@@ -982,6 +1204,39 @@ mod tests {
             })
         );
         assert_eq!(view.caption, "Parcelas vigentes em Novembro 2026.");
+    }
+
+    #[test]
+    fn reads_the_reports_and_their_windows() {
+        let text = r#"{"address":"/evolucao?ano=2026","planned":true,"filters":{"year":2026,"month":1,"span":6,"years":[2025,2026],"spans":[6,12],"monthNames":["01 - Janeiro","02 - Fevereiro"]},
+            "caption":"Receitas","months":["jan/26","fev/26"],
+            "rows":[{"id":"r","parent":"","depth":0,"name":"INCOME","label":"Receita","branch":true,"kind":"income",
+              "cells":[{"amount":{"value":"10.00","text":"R$ 10,00"},"share":"100,0%","mark":"better","href":"/evolucao/transacoes?x=1"},{"amount":null,"share":"","mark":"","href":""}],
+              "total":{"amount":{"value":"-10.00","text":"-R$ 10,00"},"share":"","mark":"total worse","href":""},"average":null}]}"#;
+        let tree = json::tree(text).ok().flatten().unwrap_or_default();
+        let report = report_of(&tree);
+        assert!(report.planned);
+        assert_eq!((report.filters.year, report.filters.span), (2026, 6));
+        assert_eq!(report.filters.years, vec![2025, 2026]);
+        assert_eq!(report.months, vec!["jan/26", "fev/26"]);
+        let row = &report.rows[0];
+        assert_eq!(
+            (row.label.as_str(), row.depth, row.branch),
+            ("Receita", 0, true)
+        );
+        assert_eq!(row.cells[0].text, "R$ 10,00");
+        assert_eq!(row.cells[0].href, "/evolucao/transacoes?x=1");
+        assert!(row.cells[1].text.is_empty(), "valor nulo é traço");
+        assert!(row.total.negative);
+        assert!(row.average.is_none());
+
+        let text = r#"{"heading":"Receita · janeiro de 2026","entries":[{"id":"e","day":"24/01/2026","description":"Salário","realized":false,"amount":{"value":"27.00","text":"R$ 27,00"}}],"total":{"value":"27.00","text":"R$ 27,00"}}"#;
+        let tree = json::tree(text).ok().flatten().unwrap_or_default();
+        let Drill::Entries { items, total, .. } = drill_of(&tree) else {
+            panic!("esperava as transações");
+        };
+        assert_eq!((items[0].id.as_str(), items[0].realized), ("e", false));
+        assert_eq!(total.text, "R$ 27,00");
     }
 
     #[test]
