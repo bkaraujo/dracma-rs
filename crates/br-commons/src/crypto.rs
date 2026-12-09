@@ -1,5 +1,7 @@
-//! Criptografia própria (o Java usava `MessageDigest`). Por ora só SHA-256; HMAC e PBKDF2 entram com o driver
-//! PostgreSQL (F1.5).
+//! Criptografia própria (o Java usava `MessageDigest`): SHA-256, HMAC-SHA-256, PBKDF2-HMAC-SHA-256, base64 e bytes
+//! aleatórios do SO (`/dev/urandom`, `BCryptGenRandom` no Windows). Base do SCRAM-SHA-256 do driver PostgreSQL.
+
+use std::io;
 
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -85,9 +87,205 @@ pub fn hex(bytes: &[u8]) -> String {
     text
 }
 
+const BLOCK: usize = 64;
+
+/// O HMAC-SHA-256 (RFC 2104) de `data` com `key`.
+pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut block = [0u8; BLOCK];
+    if key.len() > BLOCK {
+        block[..32].copy_from_slice(&sha256(key));
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = block.map(|byte| byte ^ 0x36).to_vec();
+    inner.extend_from_slice(data);
+    let mut outer = block.map(|byte| byte ^ 0x5c).to_vec();
+    outer.extend_from_slice(&sha256(&inner));
+    sha256(&outer)
+}
+
+/// O PBKDF2-HMAC-SHA-256 (RFC 8018) de `password`, `salt` e `iterations`, com `length` bytes.
+pub fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32, length: usize) -> Vec<u8> {
+    let mut derived = Vec::with_capacity(length);
+    let mut index = 1u32;
+    while derived.len() < length {
+        let mut seed = salt.to_vec();
+        seed.extend_from_slice(&index.to_be_bytes());
+        let mut u = hmac_sha256(password, &seed);
+        let mut t = u;
+        for _ in 1..iterations {
+            u = hmac_sha256(password, &u);
+            for (acc, byte) in t.iter_mut().zip(u) {
+                *acc ^= byte;
+            }
+        }
+        derived.extend_from_slice(&t);
+        index += 1;
+    }
+    derived.truncate(length);
+    derived
+}
+
+/// Compara em tempo independente do conteúdo (só o tamanho vaza).
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// `length` bytes aleatórios do gerador do sistema operacional.
+///
+/// # Errors
+/// Falha ao ler `/dev/urandom` (ou `BCryptGenRandom`).
+pub fn random_bytes(length: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = vec![0u8; length];
+    fill_random(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[cfg(unix)]
+fn fill_random(buffer: &mut [u8]) -> io::Result<()> {
+    use std::io::Read;
+    std::fs::File::open("/dev/urandom")?.read_exact(buffer)
+}
+
+#[cfg(windows)]
+fn fill_random(buffer: &mut [u8]) -> io::Result<()> {
+    #[link(name = "bcrypt")]
+    unsafe extern "system" {
+        fn BCryptGenRandom(algorithm: *mut u8, buffer: *mut u8, length: u32, flags: u32) -> i32;
+    }
+    const USE_SYSTEM_PREFERRED_RNG: u32 = 2;
+    let length = u32::try_from(buffer.len())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "buffer too large"))?;
+    // SAFETY: `buffer` é válido para `length` bytes e o algoritmo nulo é o RNG preferido do sistema.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr(),
+            length,
+            USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("BCryptGenRandom: {status:#x}")))
+    }
+}
+
+const BASE64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// `bytes` em base64 padrão (RFC 4648), com `=`.
+pub fn base64_encode(bytes: &[u8]) -> String {
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |acc, (i, byte)| {
+            acc | (u32::from(*byte) << (16 - 8 * i))
+        });
+        for i in 0..4 {
+            if i <= chunk.len() {
+                text.push(char::from(BASE64[(n >> (18 - 6 * i) & 63) as usize]));
+            } else {
+                text.push('=');
+            }
+        }
+    }
+    text
+}
+
+/// Decodifica base64 padrão; `None` para texto inválido.
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let data = text.trim_end_matches('=').as_bytes();
+    if !text.len().is_multiple_of(4) || text.len() - data.len() > 2 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(data.len() * 3 / 4);
+    for chunk in data.chunks(4) {
+        let mut n = 0u32;
+        for (i, byte) in chunk.iter().enumerate() {
+            let value = BASE64.iter().position(|c| c == byte)?;
+            n |= (value as u32) << (18 - 6 * i);
+        }
+        let count = match chunk.len() {
+            4 => 3,
+            3 => 2,
+            2 => 1,
+            _ => return None,
+        };
+        bytes.extend_from_slice(&n.to_be_bytes()[1..=count]);
+    }
+    Some(bytes)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{hex, sha256};
+    use super::{
+        base64_decode, base64_encode, constant_time_eq, hex, hmac_sha256, pbkdf2_hmac_sha256,
+        random_bytes, sha256,
+    };
+
+    #[test]
+    fn hmac_matches_rfc_4231() {
+        assert_eq!(
+            hex(&hmac_sha256(&[0x0b; 20], b"Hi There")),
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+        assert_eq!(
+            hex(&hmac_sha256(b"Jefe", b"what do ya want for nothing?")),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
+        assert_eq!(
+            hex(&hmac_sha256(
+                &[0xaa; 131],
+                b"Test Using Larger Than Block-Size Key - Hash Key First"
+            )),
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+        );
+    }
+
+    #[test]
+    fn pbkdf2_matches_the_published_vectors() {
+        assert_eq!(
+            hex(&pbkdf2_hmac_sha256(b"passwd", b"salt", 1, 64)),
+            "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc49ca9cccf179b645991664b39d77ef317c71b845b1e30bd509112041d3a19783"
+        );
+        assert_eq!(
+            hex(&pbkdf2_hmac_sha256(b"password", b"salt", 2, 32)),
+            "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
+        );
+        assert_eq!(
+            hex(&pbkdf2_hmac_sha256(b"password", b"salt", 4096, 32)),
+            "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a"
+        );
+    }
+
+    #[test]
+    fn base64_follows_rfc_4648() {
+        for (plain, coded) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64_encode(plain.as_bytes()), coded);
+            assert_eq!(base64_decode(coded).as_deref(), Some(plain.as_bytes()));
+        }
+        assert_eq!(base64_decode("Zm9"), None);
+        assert_eq!(base64_decode("Zm9*"), None);
+    }
+
+    #[test]
+    fn random_bytes_and_comparison() {
+        let a = random_bytes(32).unwrap();
+        let b = random_bytes(32).unwrap();
+        assert_eq!(a.len(), 32);
+        assert_ne!(a, b);
+        assert!(constant_time_eq(&a, &a));
+        assert!(!constant_time_eq(&a, &b));
+        assert!(!constant_time_eq(&a, &a[..31]));
+    }
 
     #[test]
     fn matches_the_fips_vectors() {
