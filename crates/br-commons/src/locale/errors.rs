@@ -151,6 +151,13 @@ errors! {
     // serializer
     YamlRootNotMap = "yamlRootNotMap"["source", "actual"];
     YamlResource = "yamlResource"[];
+    ProcessorOutOfOrder = "processorOutOfOrder"["event"];
+    YamlTab = "yamlTab"["line"];
+    YamlIndentation = "yamlIndentation"["line"];
+    YamlUnexpected = "yamlUnexpected"["line", "content"];
+    YamlUnclosed = "yamlUnclosed"["line"];
+    YamlUnsupported = "yamlUnsupported"["line", "feature"];
+    YamlDuplicateKey = "yamlDuplicateKey"["line", "key"];
     UnsupportedSerializer = "unsupportedSerializer"["type"];
     KeyMustBeText = "keyMustBeText"["key"];
     CannotBindNull = "cannotBindNull"["type"];
