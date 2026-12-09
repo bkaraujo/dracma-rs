@@ -241,38 +241,14 @@ mod tests {
     use super::*;
     use crate::persistence::sql::Config;
     use crate::persistence::sql::testing::database_or_skip;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    /// Diretório temporário, removido ao sair de escopo.
-    struct TempDir(PathBuf);
-
-    impl std::ops::Deref for TempDir {
-        type Target = Path;
-
-        fn deref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::persistence::temp::TempDir;
 
     fn directory(files: &[(&str, &str)]) -> TempDir {
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "br-migrations-{}-{}",
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = TempDir::new();
         for (name, sql) in files {
             std::fs::write(dir.join(name), sql).unwrap();
         }
-        TempDir(dir)
+        dir
     }
 
     const OK: [(&str, &str); 4] = [
