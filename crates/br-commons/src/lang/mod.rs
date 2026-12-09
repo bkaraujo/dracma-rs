@@ -2,3 +2,4 @@
 //! com seu emissor e seu impressor. Nenhum vê o outro; converter é ligar o emissor de um ao impressor de outro.
 
 pub mod json;
+pub mod yaml;
