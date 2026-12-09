@@ -26,7 +26,7 @@ services:
   app:
     image: localhost/dracma:latest
     build:
-      context: .
+      context: docs
       dockerfile: src/main/docker/Dockerfile
     container_name: dracma-app
     restart: always
