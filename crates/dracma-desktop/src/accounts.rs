@@ -9,6 +9,7 @@ use crate::api::{Account, ApiError, Deletion, Form, Freeze, Level, Opt, WriteErr
 use crate::prefs;
 use crate::shell::{Shell, action};
 use crate::tree;
+use crate::ui::{CHOOSE, SLOT};
 use br_commons::gui::gtk::{self, Align, Widget};
 use br_commons::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -16,10 +17,6 @@ use std::rc::Rc;
 
 /// Onde a lista de grupos abertos é guardada.
 const OPEN_FILE: &str = "tree-open";
-/// Largura de um botão de ação (e do espaço no lugar dele).
-const SLOT: i32 = 28;
-/// O texto do "escolha" que abre as listas dos formulários.
-const CHOOSE: &str = "Escolha…";
 
 /// Uma linha da árvore na tela.
 struct RowView {
@@ -361,7 +358,7 @@ impl Shell {
             actions.append(self.freeze_button(account));
             let (edit_id, edit_name) = (id.clone(), account.label.clone());
             actions.append(
-                action(&self.me, "✎", move |shell| {
+                action(&self.me, crate::ui::EDIT, move |shell| {
                     shell.open_form(
                         format!("/contas/{edit_id}/editar"),
                         format!("/contas/{edit_id}/editar"),
@@ -369,15 +366,17 @@ impl Shell {
                     );
                 })
                 .class("dr-icon")
+                .class("dr-edit")
                 .tooltip(&format!("Editar {}", account.label)),
             );
             let delete_id = id.clone();
             actions.append(
-                action(&self.me, "✕", move |shell| {
+                action(&self.me, crate::ui::TRASH, move |shell| {
                     shell.open_deletion(&delete_id)
                 })
                 .class("dr-icon")
                 .class("dr-danger-icon")
+                .class("dr-trash")
                 .tooltip(&format!("Excluir {}", account.name)),
             );
         }

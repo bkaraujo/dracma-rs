@@ -3,6 +3,7 @@
 
 use crate::api::{ApiError, Entry, Leg, Level, Opt, Reversal, WriteError, Written};
 use crate::shell::{Shell, action};
+use crate::ui::{GAP_ACT, W_ACC, W_ACT, W_AMT, W_DAY, W_INST, W_MEMO, W_PAID, W_PROJ};
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::warn;
 use std::collections::{HashMap, HashSet};
@@ -128,17 +129,6 @@ fn row_of(field: &str) -> Option<u32> {
 fn labels(options: &[Opt]) -> Vec<String> {
     options.iter().map(|o| o.label.clone()).collect()
 }
-
-const W_DAY: i32 = 110;
-/// Respiro entre o valor e os ícones de ação.
-const GAP_ACT: i32 = 24;
-const W_INST: i32 = 80;
-const W_ACC: i32 = 250;
-const W_MEMO: i32 = 120;
-const W_PROJ: i32 = 120;
-const W_AMT: i32 = 120;
-const W_PAID: i32 = 90;
-const W_ACT: i32 = 100;
 
 /// Uma célula de largura fixa.
 fn cell(content: Widget, width: i32) -> Widget {
@@ -634,10 +624,13 @@ impl Shell {
         .class("dr-icon")
         .tooltip("Estornar perna");
         box_.append(reverse);
-        let remove = action(&self.me, "✕", move |shell| shell.toggle_leg(index))
-            .class("dr-icon")
-            .class("dr-danger-icon")
-            .tooltip("Excluir linha");
+        let remove = action(&self.me, crate::ui::TRASH, move |shell| {
+            shell.toggle_leg(index)
+        })
+        .class("dr-icon")
+        .class("dr-danger-icon")
+        .class("dr-trash")
+        .tooltip("Excluir linha");
         remove.set_sensitive(!leg.locked && mode == Mode::Edit);
         box_.append(remove);
         box_
@@ -691,13 +684,14 @@ impl Shell {
         if mode != Mode::View {
             let weak = self.me.clone();
             row.append(
-                Widget::button("✕", move || {
+                Widget::button(crate::ui::TRASH, move || {
                     if let Some(shell) = weak.upgrade() {
                         shell.toggle_reversal(position, row);
                     }
                 })
                 .class("dr-icon")
                 .class("dr-danger-icon")
+                .class("dr-trash")
                 .tooltip("Excluir estorno"),
             );
         }

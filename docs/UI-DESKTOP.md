@@ -1,0 +1,97 @@
+# Interface do DRACMA desktop: o modelo das telas
+
+Este documento diz como uma tela do `dracma-desktop` (GTK 4) deve se comportar e se parecer. Siga-o ao criar ou mexer numa
+tela. Ele complementa [`CRUD.md`](CRUD.md), que descreve as operações de cadastro, leitura, edição e exclusão no sistema
+(web); aqui ficam as regras visuais e de interação do desktop. Quando os dois divergem, vale este para o desktop.
+
+Telas de referência: **Plano de Contas** (árvore), **Extrato** e **Parcelamentos** (tabela de lançamentos).
+
+## Ícones
+
+Os ícones são da **Font Awesome Free (sólida)**, a mesma da web. A fonte vai embutida no executável
+(`crates/dracma-desktop/fonts/FontAwesomeSolid.ttf`, licença em `FontAwesome-LICENSE.txt`). O ícone é um glifo de texto: o
+botão leva o código do glifo e a classe da fonte (`dr-fa` na barra lateral; `dr-trash` na lixeira).
+
+- **Os glifos ficam em `crates/dracma-desktop/src/ui.rs`**, junto com as demais constantes da interface (tamanhos, limites,
+  textos). Use sempre a constante (`ui::TRASH`, `ui::EDIT`, …), nunca o código do glifo solto nem caracteres como `✕` ou `✎`.
+- Constante nova de interface entra em `ui.rs`, não num módulo de tela.
+- **Um ícone, um significado**, em todas as telas.
+
+| Ação | Ícone | Glifo | Onde |
+|---|---|---|---|
+| **Excluir** | lixeira (`trash-can`) | `\u{f2ed}` (`ui::TRASH`) | toda exclusão: linha do extrato, conta, linha e estorno do lançamento |
+| **Editar** | lápis (`pencil`) | `\u{f303}` (`ui::EDIT`) | Plano de Contas e Parcelamentos |
+| Plano de Contas | `sitemap` | `\u{f0e8}` | barra lateral |
+| Extrato | `file-invoice` | `\u{f570}` | barra lateral |
+| Parcelamentos | `credit-card` | `\u{f09d}` | barra lateral |
+| Orçamento | `piggy-bank` | `\u{f4d3}` | barra lateral |
+| Projetos | `diagram-project` | `\u{f542}` | barra lateral |
+| Evolução | `chart-line` | `\u{f201}` | barra lateral |
+| Patrimônio | `scale-balanced` | `\u{f24e}` | barra lateral |
+| Importação | `file-import` | `\u{f56f}` | barra lateral |
+| Configuração | `gear` | `\u{f013}` | barra lateral |
+
+### A lixeira é o padrão de exclusão
+
+- **Todo ícone de excluir é a lixeira**, usando a constante `ui::TRASH` e a classe `dr-trash`. Não troque por "✕".
+- **Cor:** neutra em repouso e vermelha (`@danger`) ao passar o mouse (`dr-danger-icon`).
+- **A dica diz o que será excluído:** `Excluir lançamento "Descrição"`, `Excluir <conta>`; nunca só "Excluir".
+- **Bloqueada, mas visível:** quando a posição está fechada ou a conta não permite, o ícone fica desabilitado e a dica traz o
+  motivo (como em `CRUD.md`).
+- **O "×" de fechar aviso** (toast) não é exclusão: continua sendo "×".
+- Para criar um ícone novo, ponha o glifo na tabela acima antes de usá-lo.
+
+## Exclusão
+
+A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela modal e a janela diz o impacto.
+
+- **Esc cancela a confirmação de exclusão** (diferente dos formulários, onde Esc não fecha, para não perder o digitado).
+  Cancelar é seguro: nada foi alterado.
+- A janela de exclusão chama `cancel_on_escape()` depois de abrir; vale também quando ela volta com o erro do servidor.
+- O botão principal é destrutivo (`dr-danger`) e leva o nome da ação ("Excluir", "Mover e excluir").
+
+## Tabelas de lançamentos (Extrato e Parcelamentos)
+
+- **Uma só tabela** (`statement::lines_table`) serve às duas telas. Colunas: DATA, CONTA, DESCRIÇÃO, VALOR e as ações.
+- **Clicar na linha abre o lançamento**, e o "Voltar" (ou Esc / Alt+←) traz de volta à tela de origem.
+- **Ações da linha:** no **Extrato** só a lixeira (editar se faz nos detalhes do lançamento); nos **Parcelamentos** o lápis
+  e a lixeira.
+- **Valores à direita**, com sinal e cor (nunca só a cor).
+- **Selos:** `x/y` é a parcela do mês do período. `▶ x/y` (cor de destaque) é a que começa no mês e `■ x/y` (vermelho) a que
+  termina; as do meio têm borda discreta. A dica traz o texto longo do servidor.
+- **Cabeçalho de Parcelamentos:** cinco totais, nesta ordem e cores:
+
+| Total | Cor | Cálculo |
+|---|---|---|
+| Transações parceladas | azul (`info`) | quantidade vinda do servidor |
+| Total que entrou | verde (`accent`) | soma das parcelas que **começam** no mês (selo ▶) |
+| Total que saiu | vermelho (`danger`) | soma das parcelas que **terminam** no mês (selo ■) |
+| Total do mês | âmbar (`warn`) | total do servidor |
+| Total a pagar | violeta (`violet`) | total do servidor |
+
+## Barra lateral
+
+- Cada item é **ícone + nome**, alinhado à esquerda; Configuração fica embaixo, com o seletor de tema.
+- Atalhos: `Alt+1…8` trocam de tela; `Alt+←` / `Alt+→` mudam o mês; `F5` recarrega.
+
+## Cores e temas
+
+- Toda cor vem de uma cor nomeada da paleta (`@accent`, `@danger`, `@info`, `@warn`, `@violet`, `@muted`, …), definida **nos
+  dois temas** em `theme.rs`. Nunca escreva um valor de cor direto no `style.css`; o teste
+  `palettes_define_every_color_the_style_uses` quebra se faltar uma cor num dos temas.
+- Cor nunca é a única informação: acompanhe-a de sinal, texto ou ícone.
+
+## Configuração local
+
+Um único arquivo YAML, `~/.config/dracma/config.yaml`, guarda tudo (tema, fontes, tamanho da janela, última tela e período,
+nível de log e o endereço da API em `api.server`). O app preserva as chaves que não conhece. Prioridade do endereço da API:
+variável `DRACMA_SERVER`, `api.server`, `web.port` do `application.yaml`, porta 9000.
+
+## Lista de conferência
+
+- [ ] Ícones da Font Awesome (glifos da tabela), sem caracteres soltos
+- [ ] Toda exclusão com a lixeira (`ui::TRASH` + `dr-trash`) e dica nomeando o registro
+- [ ] Confirmação de exclusão em janela modal, que diz o impacto, e Esc cancela
+- [ ] Cores da paleta, definidas nos dois temas
+- [ ] Valores com sinal e cor; tabela compartilhada em vez de uma nova
+- [ ] Atalhos e Esc/Alt+← coerentes com as outras telas

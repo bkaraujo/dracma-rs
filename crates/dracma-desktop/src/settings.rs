@@ -2,6 +2,7 @@
 
 use crate::api::{Level, Settings, WriteError};
 use crate::shell::{FontArea, Shell, action};
+use crate::ui::{HIGHLIGHT_SECONDS, TOAST_SECONDS};
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::warn;
 use std::collections::HashMap;
@@ -27,11 +28,6 @@ impl SettingsTab {
         }
     }
 }
-
-/// Segundos do aviso, se o servidor não disser.
-pub const TOAST_SECONDS: u32 = 3;
-/// Segundos do destaque da linha, se o servidor não disser.
-pub const HIGHLIGHT_SECONDS: u32 = 5;
 
 impl Shell {
     /// Guarda os tempos que o servidor declara.

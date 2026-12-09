@@ -179,3 +179,5 @@ scrolledwindow scrollbar.vertical slider:hover { background: alpha(@text, 0.55);
 .dr-fact label.dr-t-month { color: @warn; }
 .dr-fact label.dr-t-out { color: @danger; }
 .dr-fact label.dr-t-rest { color: @violet; }
+.dr-trash label { font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 13px; }
+.dr-edit label { font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 13px; }

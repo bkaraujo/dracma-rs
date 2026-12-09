@@ -1,5 +1,7 @@
 //! As telas do DRACMA, na ordem do menu da web (`Screen.java`), e a configuração, aberta pela engrenagem.
 
+use crate::ui;
+
 /// Uma tela.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
@@ -39,15 +41,15 @@ impl Screen {
     /// O ícone da tela (Font Awesome Free, sólido), o mesmo da web.
     pub fn icon(self) -> &'static str {
         match self {
-            Self::Accounts => "\u{f0e8}",     // sitemap
-            Self::Statement => "\u{f570}",    // file-invoice
-            Self::Installments => "\u{f09d}", // credit-card
-            Self::Budget => "\u{f4d3}",       // piggy-bank
-            Self::Projects => "\u{f542}",     // diagram-project
-            Self::Evolution => "\u{f201}",    // chart-line
-            Self::NetWorth => "\u{f24e}",     // scale-balanced
-            Self::Import => "\u{f56f}",       // file-import
-            Self::Settings => "\u{f013}",     // gear
+            Self::Accounts => ui::ACCOUNTS,
+            Self::Statement => ui::STATEMENT,
+            Self::Installments => ui::INSTALLMENTS,
+            Self::Budget => ui::BUDGET,
+            Self::Projects => ui::PROJECTS,
+            Self::Evolution => ui::EVOLUTION,
+            Self::NetWorth => ui::NET_WORTH,
+            Self::Import => ui::IMPORT,
+            Self::Settings => ui::SETTINGS,
         }
     }
 

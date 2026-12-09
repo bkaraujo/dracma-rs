@@ -12,6 +12,9 @@ use crate::screen::Screen;
 use crate::settings;
 use crate::statement::StatementUi;
 use crate::theme::{self, Theme};
+use crate::ui::{
+    FONT_DEFAULT, FONT_RANGE, HEAD_SIDE, HIGHLIGHT_SECONDS, TOAST_LIMIT, TOAST_SECONDS, TOAST_WIDTH,
+};
 use br_commons::chrono::{self, YearMonth};
 use br_commons::gui::gtk::{self, Align, Application, Modifiers, Stylesheet, Widget, key};
 use br_commons::locale::Locale;
@@ -88,11 +91,6 @@ struct Toast {
     /// Os avisos na tela, do mais antigo ao mais novo; o marcador diz se já foi dispensado.
     shown: RefCell<Vec<(Widget, Rc<Cell<bool>>)>>,
 }
-
-/// Quantos avisos cabem na pilha (o servidor da web declara 5): ao passar, o mais antigo sai.
-const TOAST_LIMIT: usize = 5;
-/// Largura do aviso (24rem da web) menos o recuo: o comprimento total da linha do tempo.
-const TOAST_WIDTH: i32 = 384;
 
 /// O modal de escolha de ano/mês: uma camada sobre a janela, sem fechar por clique fora.
 struct Picker {
@@ -222,14 +220,6 @@ pub(crate) fn scale(px: i32) -> i32 {
     let font = PANEL_FONT.load(std::sync::atomic::Ordering::Relaxed);
     i32::try_from(i64::from(px) * i64::from(font) / i64::from(FONT_DEFAULT)).unwrap_or(px)
 }
-
-/// Largura de cada lado do cabeçalho da página, para o título ficar no centro.
-pub(crate) const HEAD_SIDE: i32 = 440;
-
-/// Tamanho padrão da fonte, em px (o que `style.css` usa como base).
-pub const FONT_DEFAULT: u32 = 15;
-/// Limites do ajuste de fonte, em px.
-pub const FONT_RANGE: (u32, u32) = (11, 22);
 
 /// O tamanho de fonte guardado, dentro dos limites.
 fn font_saved(area: FontArea) -> u32 {
@@ -376,8 +366,8 @@ pub fn build(app: Application, config: &Config) {
             generation: Cell::new(0),
             busy: Cell::new(false),
             settings_tab: Cell::new(settings::SettingsTab::Info),
-            toast_seconds: Cell::new(settings::TOAST_SECONDS),
-            highlight_seconds: Cell::new(settings::HIGHLIGHT_SECONDS),
+            toast_seconds: Cell::new(TOAST_SECONDS),
+            highlight_seconds: Cell::new(HIGHLIGHT_SECONDS),
             accounts: RefCell::new(AccountsView::default()),
             statement: RefCell::new(StatementUi::default()),
             entry_edit: RefCell::new(EntryEdit::default()),

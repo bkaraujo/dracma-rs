@@ -13,6 +13,7 @@ mod shell;
 mod statement;
 mod theme;
 mod tree;
+mod ui;
 
 use br_commons::gui::gtk;
 use br_commons::logger;
