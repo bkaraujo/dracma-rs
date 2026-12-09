@@ -243,9 +243,17 @@ impl Api {
     /// # Errors
     /// [`ApiError`] por falha de rede, recusa do servidor, item que não existe mais ou corpo que não é JSON.
     pub fn get(&self, path: &str) -> Result<Node, ApiError> {
+        self.get_with(path, &[])
+    }
+
+    /// Como [`Api::get`], com cabeçalhos extras (o `Periodo` das telas periódicas).
+    ///
+    /// # Errors
+    /// Como [`Api::get`].
+    pub fn get_with(&self, path: &str, headers: &[(&str, &str)]) -> Result<Node, ApiError> {
         let response = self
             .client
-            .get(&format!("{}/api{path}", self.base))
+            .send("GET", &format!("{}/api{path}", self.base), headers, &[])
             .map_err(ApiError::Offline)?;
         let status = response.status();
         let tree = json::tree(&response.text());
@@ -277,7 +285,17 @@ impl Api {
     pub fn post(&self, path: &str, fields: &[(&str, &str)]) -> Result<Written, WriteError> {
         let mut object = Map::new();
         for (name, value) in fields {
-            object.insert(*name, Node::Text((*value).to_owned()));
+            let text = Node::Text((*value).to_owned());
+            // Nome repetido (várias linhas retiradas, vários estornos) vira lista, como a web envia.
+            let merged = match object.get(name).cloned() {
+                Some(Node::List(mut list)) => {
+                    list.push(text);
+                    Node::List(list)
+                }
+                Some(first) => Node::List(vec![first, text]),
+                None => text,
+            };
+            object.insert(*name, merged);
         }
         let body = json::write(&Node::Map(object))
             .map_err(|e| WriteError::Failed(ApiError::Malformed(e.to_string())))?;
@@ -292,7 +310,7 @@ impl Api {
         let status = response.status();
         let tree = json::tree(&response.text()).ok().flatten();
         if status == 422 {
-            let errors = tree
+            let mut errors: HashMap<String, String> = tree
                 .as_ref()
                 .and_then(|tree| tree.get("errors"))
                 .and_then(Node::as_map)
@@ -302,6 +320,25 @@ impl Api {
                         .collect()
                 })
                 .unwrap_or_default();
+            // Os lançamentos recusam com `reasons`: [{field, message}]; o que não é de um campo vai junto, no formulário todo.
+            for reason in tree
+                .as_ref()
+                .and_then(|tree| tree.get("reasons"))
+                .and_then(Node::as_list)
+                .unwrap_or_default()
+            {
+                let (field, message) = (
+                    text_of(Some(reason), "field"),
+                    text_of(Some(reason), "message"),
+                );
+                errors
+                    .entry(field)
+                    .and_modify(|text| {
+                        text.push(' ');
+                        text.push_str(&message);
+                    })
+                    .or_insert(message);
+            }
             return Err(WriteError::Refused(errors));
         }
         let accepted = (200..300).contains(&status) || status == 404;
@@ -345,6 +382,33 @@ impl Api {
         })
     }
 
+    /// `GET /api{address}` do extrato (`/extrato` ou `/extrato/{seleção}`) no mês `month` (cabeçalho `Periodo`, `yyyyMM`).
+    ///
+    /// # Errors
+    /// Como [`Api::get`].
+    pub fn statement(&self, address: &str, month: &str) -> Result<StatementView, ApiError> {
+        statement_of(&self.get_with(address, &[("Periodo", month)])?)
+    }
+
+    /// `GET /api/lancamento/{id}`: os detalhes de um lançamento.
+    ///
+    /// # Errors
+    /// Como [`Api::get`].
+    pub fn entry(&self, id: &str) -> Result<Entry, ApiError> {
+        Ok(entry_of(&self.get(&format!("/lancamento/{id}"))?))
+    }
+
+    /// `GET /api/lancamento/{id}/excluir`: o texto da confirmação da exclusão.
+    ///
+    /// # Errors
+    /// Como [`Api::get`].
+    pub fn entry_deletion(&self, id: &str) -> Result<String, ApiError> {
+        Ok(text_of(
+            Some(&self.get(&format!("/lancamento/{id}/excluir"))?),
+            "text",
+        ))
+    }
+
     /// `GET /api/configuracao`: os tempos da interface.
     ///
     /// # Errors
@@ -386,6 +450,345 @@ impl Api {
             targets: options_of(Some(&tree), "targets"),
         })
     }
+}
+
+/// Um valor em dinheiro: o texto da API (`-R$ 1.594,53`) e se é negativo.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Money {
+    /// Texto pronto para mostrar.
+    pub text: String,
+    /// Valor negativo (cor de saída)?
+    pub negative: bool,
+    /// Valor zero?
+    pub zero: bool,
+}
+
+/// Um resumo do extrato: saldo inicial, entradas, saídas e saldo final.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Summary {
+    /// Saldo inicial.
+    pub opening: Money,
+    /// Entradas.
+    pub increases: Money,
+    /// Saídas.
+    pub decreases: Money,
+    /// Saldo final.
+    pub closing: Money,
+}
+
+/// Uma conta que se pode marcar no extrato.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pick {
+    /// Identificador.
+    pub id: String,
+    /// Nome.
+    pub name: String,
+    /// Marcada?
+    pub checked: bool,
+    /// Única mostrada (vinda de um clique no nome)?
+    pub current: bool,
+}
+
+/// As contas de um tipo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PickGroup {
+    /// Nome do tipo.
+    pub kind: String,
+    /// Contas do tipo.
+    pub accounts: Vec<Pick>,
+}
+
+/// Um lançamento do extrato.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    /// Identificador.
+    pub id: String,
+    /// Data (`dd/mm/aaaa`).
+    pub day: String,
+    /// Conta da linha.
+    pub own: String,
+    /// Caminho das contrapartes; vazio é movimento interno.
+    pub counterparts: Option<String>,
+    /// Selo de parcela: texto e dica.
+    pub badge: Option<(String, String)>,
+    /// Estorno: `whole` ou `partial`.
+    pub reversal: Option<String>,
+    /// Planejado (ainda não realizado)?
+    pub planned: bool,
+    /// Projeto dono.
+    pub project: Option<String>,
+    /// Descrição.
+    pub description: String,
+    /// Valor.
+    pub value: Money,
+    /// Ações liberadas: `all`, `edit` ou `none`.
+    pub actions: String,
+    /// Por que as ações estão bloqueadas.
+    pub locked: Option<String>,
+}
+
+/// O extrato das contas marcadas no mês.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ledger {
+    /// Resumo do realizado.
+    pub realized: Summary,
+    /// Resumo do realizado mais o planejado.
+    pub projected: Summary,
+    /// Lançamentos.
+    pub lines: Vec<Line>,
+    /// Mensagem de mês sem lançamentos.
+    pub empty: String,
+}
+
+/// A resposta de `/api/extrato`: contas por tipo e, havendo marcadas, o extrato.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatementView {
+    /// Endereço da seleção.
+    pub address: String,
+    /// Contas que geram extrato, por tipo.
+    pub groups: Vec<PickGroup>,
+    /// O extrato; `None` sem nenhuma conta marcada.
+    pub ledger: Option<Ledger>,
+}
+
+/// Uma perna (parcela) de um lançamento, para leitura.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Leg {
+    /// Posição da linha (nomes dos campos: `due{index}`...).
+    pub index: u32,
+    /// Ano da parcela.
+    pub year: String,
+    /// Trancada (mês fechado)?
+    pub locked: bool,
+    /// Espelhada (as contas não mudam)?
+    pub mirrored: bool,
+    /// Id da conta de onde sai.
+    pub from_id: String,
+    /// Id da conta para onde vai.
+    pub to_id: String,
+    /// Dia do estorno, vindo preenchido.
+    pub reversal_day: String,
+    /// Valor do estorno, se já houver.
+    pub refund: String,
+    /// Vencimento (`yyyy-mm-dd`).
+    pub due: String,
+    /// Parcela (`1/3`), vazio se à vista.
+    pub installment: String,
+    /// Conta de onde sai.
+    pub from: String,
+    /// Conta para onde vai.
+    pub to: String,
+    /// Observação da linha.
+    pub memo: String,
+    /// Item de projeto, se houver.
+    pub project: Option<String>,
+    /// Valor, como o servidor mostra.
+    pub amount: String,
+    /// Já realizada?
+    pub paid: bool,
+}
+
+/// Um estorno de um lançamento.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reversal {
+    /// Nome do campo que tira o estorno (`drop`).
+    pub drop: String,
+    /// Número que acompanha o nome ao tirar.
+    pub number: String,
+    /// Tipo (`whole`, `partial`...).
+    pub kind: String,
+    /// Conta de origem.
+    pub from: String,
+    /// Conta de destino.
+    pub to: String,
+    /// Dia.
+    pub day: String,
+    /// Valor.
+    pub amount: Money,
+}
+
+/// Os detalhes de um lançamento.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    /// Identificador.
+    pub id: String,
+    /// A situação vale por parcela (o campo `realized` não existe)?
+    pub per_line: bool,
+    /// Anos das parcelas e o ano mostrado.
+    pub years: Vec<Opt>,
+    /// Ano mostrado.
+    pub year: String,
+    /// Contas que uma linha oferece.
+    pub accounts: Vec<Opt>,
+    /// Descrição.
+    pub description: String,
+    /// Data (`yyyy-mm-dd`).
+    pub date: String,
+    /// Valor total.
+    pub amount: Money,
+    /// Realizado (todas as pernas)?
+    pub realized: bool,
+    /// Número de parcelas.
+    pub installments: u32,
+    /// Pernas.
+    pub legs: Vec<Leg>,
+    /// Estornos.
+    pub reversals: Vec<Reversal>,
+    /// Anotação (origem do lançamento).
+    pub annotation: String,
+}
+
+fn label_of(node: Option<&Node>, key: &str) -> String {
+    text_of(node.and_then(|node| node.get(key)), "label")
+}
+
+/// Lê `/api/lancamento/{id}`.
+fn entry_of(tree: &Node) -> Entry {
+    let legs = tree
+        .get("legs")
+        .and_then(Node::as_list)
+        .unwrap_or_default()
+        .iter()
+        .map(|leg| Leg {
+            index: text_of(Some(leg), "index").parse().unwrap_or(0),
+            year: text_of(Some(leg), "year"),
+            locked: text_of(Some(leg), "locked") == "true",
+            mirrored: text_of(Some(leg), "mirrored") == "true",
+            from_id: text_of(leg.get("from"), "value"),
+            to_id: text_of(leg.get("to"), "value"),
+            reversal_day: text_of(Some(leg), "reversalDay"),
+            refund: text_of(Some(leg), "refund"),
+            due: text_of(Some(leg), "due"),
+            installment: text_of(Some(leg), "installment"),
+            from: label_of(Some(leg), "from"),
+            to: label_of(Some(leg), "to"),
+            memo: text_of(Some(leg), "memo"),
+            project: optional(Some(leg), "projectLabel"),
+            amount: text_of(Some(leg), "amount"),
+            paid: text_of(Some(leg), "paid") == "true",
+        })
+        .collect();
+    let reversals = tree
+        .get("reversals")
+        .and_then(Node::as_list)
+        .unwrap_or_default()
+        .iter()
+        .map(|r| Reversal {
+            drop: text_of(Some(r), "drop"),
+            number: text_of(Some(r), "number"),
+            kind: text_of(Some(r), "kind"),
+            from: text_of(Some(r), "from"),
+            to: text_of(Some(r), "to"),
+            day: text_of(Some(r), "day"),
+            amount: money_of(r.get("amount")),
+        })
+        .collect();
+    Entry {
+        id: text_of(Some(tree), "id"),
+        per_line: text_of(Some(tree), "perLine") == "true",
+        years: options_of(Some(tree), "years"),
+        year: text_of(Some(tree), "year"),
+        accounts: options_of(Some(tree), "accounts"),
+        description: text_of(Some(tree), "description"),
+        date: text_of(Some(tree), "date"),
+        amount: money_of(tree.get("amount")),
+        realized: text_of(Some(tree), "realized") == "true",
+        installments: text_of(Some(tree), "installments").parse().unwrap_or(1),
+        legs,
+        reversals,
+        annotation: text_of(Some(tree), "annotation"),
+    }
+}
+
+fn money_of(node: Option<&Node>) -> Money {
+    let value = text_of(node, "value");
+    Money {
+        text: text_of(node, "text"),
+        negative: value.starts_with('-'),
+        zero: value
+            .trim_start_matches('-')
+            .parse::<f64>()
+            .is_ok_and(|v| v == 0.0),
+    }
+}
+
+fn summary_of(node: Option<&Node>) -> Summary {
+    let part = |key: &str| money_of(node.and_then(|node| node.get(key)));
+    Summary {
+        opening: part("opening"),
+        increases: part("increases"),
+        decreases: part("decreases"),
+        closing: part("closing"),
+    }
+}
+
+fn optional(node: Option<&Node>, key: &str) -> Option<String> {
+    let value = text_of(node, key);
+    (!value.is_empty()).then_some(value)
+}
+
+/// Lê a resposta de `/api/extrato`.
+fn statement_of(tree: &Node) -> Result<StatementView, ApiError> {
+    let groups = tree
+        .get("groups")
+        .and_then(Node::as_list)
+        .ok_or_else(|| ApiError::Malformed("faltou `groups` em /api/extrato".to_owned()))?
+        .iter()
+        .map(|group| PickGroup {
+            kind: text_of(Some(group), "type"),
+            accounts: group
+                .get("accounts")
+                .and_then(Node::as_list)
+                .unwrap_or_default()
+                .iter()
+                .map(|account| Pick {
+                    id: text_of(Some(account), "id"),
+                    name: text_of(Some(account), "name"),
+                    checked: text_of(Some(account), "checked") == "true",
+                    current: text_of(Some(account), "current") == "true",
+                })
+                .collect(),
+        })
+        .collect();
+    let ledger = tree
+        .get("ledger")
+        .filter(|ledger| ledger.as_map().is_some())
+        .map(|ledger| Ledger {
+            realized: summary_of(ledger.get("realized")),
+            projected: summary_of(ledger.get("projected")),
+            empty: text_of(Some(ledger), "empty"),
+            lines: ledger
+                .get("lines")
+                .and_then(Node::as_list)
+                .unwrap_or_default()
+                .iter()
+                .map(|line| {
+                    let badge = line.get("badge").filter(|b| b.as_map().is_some());
+                    Line {
+                        id: text_of(Some(line), "id"),
+                        day: text_of(Some(line), "day"),
+                        own: text_of(Some(line), "own"),
+                        counterparts: optional(Some(line), "counterparts"),
+                        badge: badge.map(|b| (text_of(Some(b), "label"), text_of(Some(b), "hint"))),
+                        reversal: optional(Some(line), "reversal"),
+                        planned: text_of(Some(line), "planned") == "true",
+                        project: line
+                            .get("project")
+                            .filter(|p| p.as_map().is_some())
+                            .map(|p| text_of(Some(p), "name")),
+                        description: text_of(Some(line), "description"),
+                        value: money_of(line.get("value")),
+                        actions: text_of(Some(line), "actions"),
+                        locked: optional(Some(line), "locked"),
+                    }
+                })
+                .collect(),
+        });
+    Ok(StatementView {
+        address: text_of(Some(tree), "address"),
+        groups,
+        ledger,
+    })
 }
 
 /// Lê `{"rows": [...]}` do plano de contas.
@@ -441,6 +844,35 @@ mod tests {
         );
         assert!(accounts[0].group && accounts[0].branch && accounts[0].freeze == Freeze::None);
         assert!(accounts[1].editable && accounts[1].inactive);
+    }
+
+    #[test]
+    fn reads_the_statement() {
+        let text = r#"{"address":"/extrato/x","groups":[{"type":"Banco","accounts":[{"id":"1","name":"Sicoob","href":"/extrato/a","checked":true,"current":false}]}],
+            "ledger":{"realized":{"opening":{"value":"1.00","text":"R$ 1,00"},"increases":{"value":"0.00","text":"R$ 0,00"},"decreases":{"value":"-2.50","text":"-R$ 2,50"},"closing":{"value":"-1.50","text":"-R$ 1,50"}},
+            "projected":{},"empty":"Nenhum lançamento em Dezembro 2026.",
+            "lines":[{"id":"l","date":"2026-11-23","day":"23/11/2026","own":"Sicoob","counterparts":null,"badge":{"label":"1/3","hint":"Parcela","mark":null},"reversal":"whole","planned":true,"project":{"id":"p","name":"Casa"},"description":"PIX","value":{"value":"-250.00","text":"-R$ 250,00"},"actions":"none","locked":"Fechado"}]}}"#;
+        let tree = json::tree(text).ok().flatten().unwrap_or_default();
+        let view = statement_of(&tree).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(view.groups[0].accounts[0].name, "Sicoob");
+        assert!(view.groups[0].accounts[0].checked);
+        let ledger = view.ledger.unwrap_or_else(|| panic!("sem extrato"));
+        assert!(ledger.realized.decreases.negative && !ledger.realized.opening.negative);
+        assert!(ledger.realized.increases.zero);
+        let line = &ledger.lines[0];
+        assert_eq!(line.counterparts, None);
+        assert_eq!(line.badge, Some(("1/3".to_owned(), "Parcela".to_owned())));
+        assert_eq!(line.project.as_deref(), Some("Casa"));
+        assert!(line.planned && line.value.negative && line.actions == "none");
+    }
+
+    #[test]
+    fn no_account_checked_means_no_ledger() {
+        let tree = json::tree(r#"{"address":"/extrato/0","groups":[],"ledger":null}"#)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        assert!(statement_of(&tree).is_ok_and(|v| v.ledger.is_none()));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! A tela Configuração: os tempos da interface (aviso e destaque da linha editada), em segundos, como na web.
 
 use crate::api::{Level, Settings, WriteError};
-use crate::shell::{Shell, action};
+use crate::shell::{FontArea, Shell, action};
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::warn;
 use std::collections::HashMap;
@@ -119,6 +119,46 @@ impl Shell {
             card.append(row);
         }
         self.body.append(card);
+
+        // Aparência: tamanho da fonte, valendo para a interface toda.
+        let look = Widget::vbox(10).class("dr-settings").class("dr-section");
+        look.append(Widget::label("Aparência").class("dr-field-label").left());
+        for area in FontArea::ALL {
+            look.append(self.font_row(area));
+        }
+        self.body.append(look);
+    }
+
+    /// Uma linha de ajuste de fonte: rótulo, `−`, valor, `+` e Padrão.
+    fn font_row(&self, area: FontArea) -> Widget {
+        let row = Widget::hbox(8);
+        row.append(
+            Widget::label(area.label())
+                .class("dr-field-label")
+                .min_width(200),
+        );
+        let step = |glyph: &str, tip: &str, delta: i32| {
+            action(&self.me, glyph, move |shell| {
+                shell.set_font(
+                    area,
+                    Some(shell.font_size(area).saturating_add_signed(delta)),
+                );
+                shell.settings_page();
+            })
+            .class("dr-secondary")
+            .tooltip(tip)
+        };
+        row.append(step("−", "Diminuir a fonte", -1));
+        row.append(Widget::label(&format!("{} px", self.font_size(area))).min_width(56));
+        row.append(step("+", "Aumentar a fonte", 1));
+        row.append(
+            action(&self.me, "Padrão", move |shell| {
+                shell.set_font(area, None);
+                shell.settings_page();
+            })
+            .class("dr-secondary"),
+        );
+        row
     }
 
     /// O formulário: explicação, dois campos numéricos com o erro ao lado, e Salvar.

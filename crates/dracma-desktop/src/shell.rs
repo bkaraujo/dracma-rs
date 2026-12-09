@@ -7,8 +7,10 @@
 use crate::accounts::AccountsView;
 use crate::api::{Api, ApiError, Level};
 use crate::config::Config;
+use crate::entry::EntryEdit;
 use crate::screen::Screen;
 use crate::settings;
+use crate::statement::StatementUi;
 use crate::theme::{self, Theme};
 use br_commons::chrono::{self, YearMonth};
 use br_commons::gui::gtk::{self, Align, Application, Modifiers, Stylesheet, Widget, key};
@@ -42,7 +44,11 @@ pub struct Shell {
     pub(crate) toast_seconds: Cell<u32>,
     pub(crate) highlight_seconds: Cell<u32>,
     pub(crate) accounts: RefCell<AccountsView>,
+    pub(crate) statement: RefCell<StatementUi>,
+    pub(crate) entry_edit: RefCell<EntryEdit>,
     theme: Cell<Theme>,
+    font: Cell<u32>,
+    font_sidebar: Cell<u32>,
     dark: Cell<bool>,
     system_at_start: bool,
     sheet: Stylesheet,
@@ -50,10 +56,13 @@ pub struct Shell {
     sender: Sender<Job>,
     menu: Vec<(Screen, Widget)>,
     settings: Widget,
-    title: Widget,
+    pub(crate) title: Widget,
+    pub(crate) lead: Widget,
     /// Os botões da tela, ao lado do título ("Nova conta").
     pub(crate) actions: Widget,
     period_label: Widget,
+    pub(crate) period_box: Widget,
+    right: Widget,
     pub(crate) body: Widget,
     pub(crate) scroller: Widget,
     picker: Picker,
@@ -106,14 +115,147 @@ pub(crate) fn action(weak: &Weak<Shell>, text: &str, run: impl Fn(&Shell) + 'sta
     })
 }
 
+/// Tamanho inicial da janela: o último usado (da configuração); senão, em monitor 2K ou 4K (largura lógica de 2560 px
+/// ou mais) 2400 × 1400; nos menores, 1960 × 1090. Nas capturas de tela (que precisam de tamanho fixo) é sempre o padrão.
+fn start_size() -> (i32, i32) {
+    const DEFAULT: (i32, i32) = (1960, 1090);
+    if snapshot_mode() {
+        return DEFAULT;
+    }
+    let saved = |name: &str| {
+        crate::prefs::read(name)
+            .and_then(|text| text.parse::<i32>().ok())
+            .filter(|size| (600..=10_000).contains(size))
+    };
+    if let (Some(width), Some(height)) = (saved("window.width"), saved("window.height")) {
+        return (width, height);
+    }
+    match gtk::monitor_size() {
+        Some((w, _)) if w >= 2560 => (2400, 1400),
+        _ => DEFAULT,
+    }
+}
+
+/// Em captura de tela: nada do estado guardado é lido nem gravado (as imagens precisam ser reproduzíveis).
+/// `DRACMA_SNAPSHOT_STATE=1` religa o estado, para conferir a restauração (com `XDG_CONFIG_HOME` de teste).
+fn snapshot_mode() -> bool {
+    std::env::var_os("DRACMA_SNAPSHOT").is_some()
+        && std::env::var_os("DRACMA_SNAPSHOT_STATE").is_none()
+}
+
+/// A tela e o mês da última sessão (a tela de contas e o mês de hoje, sem nada guardado).
+fn restored() -> (Screen, Option<YearMonth>) {
+    if snapshot_mode() {
+        return (Screen::Accounts, None);
+    }
+    let screen = crate::prefs::read("screen")
+        .and_then(|key| Screen::from_key(&key))
+        .unwrap_or(Screen::Accounts);
+    let period = crate::prefs::read("period").and_then(|text| {
+        let (year, month) = text.split_once('-')?;
+        YearMonth::new(year.parse().ok()?, month.parse().ok()?)
+    });
+    (screen, period)
+}
+
 /// O CSS completo: a paleta do tema e as regras.
-fn css(dark: bool) -> String {
-    format!("{}{STYLE}", theme::palette(dark))
+fn css(dark: bool, panels: u32, sidebar: u32) -> String {
+    PANEL_FONT.store(panels, std::sync::atomic::Ordering::Relaxed);
+    // A barra lateral herda a fonte do painel; as regras abaixo a sobrepõem, com os tamanhos fixos dela escalados à parte.
+    let side = |px: f64| (px * f64::from(sidebar) / f64::from(FONT_DEFAULT) * 10.0).round() / 10.0;
+    format!(
+        "{}{}.dr-sidebar {{ font-size: {sidebar}px; }}\n.dr-brand-name {{ font-size: {}px; }}\n.dr-server {{ font-size: {}px; }}\n",
+        theme::palette(dark),
+        scaled(STYLE, panels),
+        side(14.0),
+        side(12.0),
+    )
+}
+
+/// As duas áreas com tamanho de fonte próprio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FontArea {
+    /// A barra lateral.
+    Sidebar,
+    /// Os painéis (o conteúdo das telas).
+    Panels,
+}
+
+impl FontArea {
+    /// Na ordem em que aparecem em Configuração.
+    pub const ALL: [Self; 2] = [Self::Sidebar, Self::Panels];
+
+    /// O rótulo em Configuração.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sidebar => "Fonte da barra lateral",
+            Self::Panels => "Fonte dos painéis",
+        }
+    }
+
+    /// O nome da preferência gravada.
+    fn pref(self) -> &'static str {
+        match self {
+            Self::Sidebar => "ui.font.sidebar",
+            Self::Panels => "ui.font.panels",
+        }
+    }
+}
+
+/// A fonte dos painéis em uso, para dimensionar colunas de largura fixa junto com o texto.
+static PANEL_FONT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(FONT_DEFAULT);
+
+/// `px` (pensado para a fonte padrão) proporcional à fonte dos painéis.
+pub(crate) fn scale(px: i32) -> i32 {
+    let font = PANEL_FONT.load(std::sync::atomic::Ordering::Relaxed);
+    i32::try_from(i64::from(px) * i64::from(font) / i64::from(FONT_DEFAULT)).unwrap_or(px)
+}
+
+/// Largura de cada lado do cabeçalho da página, para o título ficar no centro.
+pub(crate) const HEAD_SIDE: i32 = 440;
+
+/// Tamanho padrão da fonte, em px (o que `style.css` usa como base).
+pub const FONT_DEFAULT: u32 = 15;
+/// Limites do ajuste de fonte, em px.
+pub const FONT_RANGE: (u32, u32) = (11, 22);
+
+/// O tamanho de fonte guardado, dentro dos limites.
+fn font_saved(area: FontArea) -> u32 {
+    crate::prefs::read(area.pref())
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .map_or(FONT_DEFAULT, |size| size.clamp(FONT_RANGE.0, FONT_RANGE.1))
+}
+
+/// `style.css` com todo `font-size: Npx` proporcional a `font` (o padrão é [`FONT_DEFAULT`]).
+fn scaled(style: &str, font: u32) -> String {
+    const KEY: &str = "font-size: ";
+    let mut out = String::with_capacity(style.len());
+    let mut rest = style;
+    while let Some(at) = rest.find(KEY) {
+        let (head, tail) = rest.split_at(at + KEY.len());
+        out.push_str(head);
+        let digits = tail.chars().take_while(char::is_ascii_digit).count();
+        match tail[digits..].strip_prefix("px") {
+            Some(after) if digits > 0 => {
+                let size: f64 = tail[..digits].parse().unwrap_or(0.0);
+                let scaled =
+                    (size * f64::from(font) / f64::from(FONT_DEFAULT) * 10.0).round() / 10.0;
+                out.push_str(&format!("{scaled}px"));
+                rest = after;
+            }
+            _ => rest = tail,
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Monta a janela e liga o laço.
 pub fn build(app: Application, config: &Config) {
     let system_at_start = gtk::system_prefers_dark();
+    if !snapshot_mode() {
+        crate::prefs::migrate();
+    }
     let theme = Theme::load();
     let dark = theme.is_dark(system_at_start);
     gtk::set_dark_widgets(if theme == Theme::System {
@@ -121,8 +263,11 @@ pub fn build(app: Application, config: &Config) {
     } else {
         dark
     });
-    let sheet = Stylesheet::install(&css(dark));
-    let window = app.window("DRACMA", 1960, 1090);
+    let (font, font_sidebar) = (font_saved(FontArea::Panels), font_saved(FontArea::Sidebar));
+    let sheet = Stylesheet::install(&css(dark, font, font_sidebar));
+    let (screen, period) = restored();
+    let (width, height) = start_size();
+    let window = app.window("DRACMA", width, height);
     let (sender, receiver) = mpsc::channel();
 
     let sidebar = Widget::vbox(2)
@@ -142,16 +287,17 @@ pub fn build(app: Application, config: &Config) {
             .flat()
             .class("dr-period-label")
             .tooltip("Escolher mês e ano")
-            .expand(true, false);
-        let period_box = Widget::hbox(0).class("dr-period").halign(Align::Fill);
+            .min_width(170);
+        let period_box = Widget::hbox(0)
+            .class("dr-period")
+            .halign(Align::Center)
+            .expand(false, false);
         period_box.append(
-            action(weak, "‹", |shell| shell.move_period(-1)).tooltip("Mês anterior (Ctrl ←)"),
+            action(weak, "‹", |shell| shell.move_period(-1)).tooltip("Mês anterior (Alt ←)"),
         );
         period_box.append(period_label);
-        period_box.append(
-            action(weak, "›", |shell| shell.move_period(1)).tooltip("Próximo mês (Ctrl →)"),
-        );
-        sidebar.append(period_box);
+        period_box
+            .append(action(weak, "›", |shell| shell.move_period(1)).tooltip("Próximo mês (Alt →)"));
         let menu = Screen::MENU
             .iter()
             .map(|&screen| {
@@ -188,16 +334,27 @@ pub fn build(app: Application, config: &Config) {
 
         let title = Widget::label("").class("dr-title").expand(true, false);
         let actions = Widget::hbox(8).valign(Align::Center);
+        let lead = Widget::hbox(8).valign(Align::Center);
         let head = Widget::hbox(12).class("dr-page-head");
+        // Direita: o seletor de mês (só nas telas por período) e as ações; esquerda e direita têm a mesma largura, para o
+        // título ficar no centro.
+        let right = Widget::hbox(12)
+            .valign(Align::Center)
+            .expand(false, false)
+            .min_width(scale(HEAD_SIDE));
+        right.append(Widget::label("").expand(true, false));
+        right.append(period_box);
+        right.append(actions);
+        let _ = title.halign(Align::Center);
+        let _ = lead.min_width(scale(HEAD_SIDE));
+        head.append(lead);
         head.append(title);
-        head.append(actions);
-        let body = Widget::vbox(10).class("dr-content");
+        head.append(right);
+        let body = Widget::vbox(10).class("dr-content").expand(true, true);
         let scroller = Widget::scrolled(body).expand(true, true);
         page.append(head);
         page.append(scroller);
-        page.append(
-            Widget::label("F5 recarrega · Alt+1…8 telas · Ctrl+←/→ mês").class("dr-footer"),
-        );
+        page.append(Widget::label("F5 recarrega · Alt+1…8 telas · Alt+←/→ mês").class("dr-footer"));
 
         let picker = build_picker(weak);
         let dialog = build_dialog();
@@ -207,14 +364,18 @@ pub fn build(app: Application, config: &Config) {
             config: config.clone(),
             api: Api::new(&config.server),
             screen: Cell::new(Screen::Accounts),
-            period: Cell::new(chrono::time::today().year_month()),
+            period: Cell::new(period.unwrap_or_else(|| chrono::time::today().year_month())),
             generation: Cell::new(0),
             busy: Cell::new(false),
             settings_tab: Cell::new(settings::SettingsTab::Info),
             toast_seconds: Cell::new(settings::TOAST_SECONDS),
             highlight_seconds: Cell::new(settings::HIGHLIGHT_SECONDS),
             accounts: RefCell::new(AccountsView::default()),
+            statement: RefCell::new(StatementUi::default()),
+            entry_edit: RefCell::new(EntryEdit::default()),
             theme: Cell::new(theme),
+            font: Cell::new(font),
+            font_sidebar: Cell::new(font_sidebar),
             dark: Cell::new(dark),
             system_at_start,
             sheet,
@@ -223,8 +384,11 @@ pub fn build(app: Application, config: &Config) {
             menu,
             settings,
             title,
+            lead,
             actions,
             period_label,
+            period_box,
+            right,
             body,
             scroller,
             picker,
@@ -250,7 +414,20 @@ pub fn build(app: Application, config: &Config) {
     shell.mark_theme();
     poll(&shell, receiver);
     shell.load_times();
-    shell.show(Screen::Accounts);
+    shell.show(screen);
+    if !snapshot_mode() {
+        if crate::prefs::read("window.maximized").as_deref() == Some("1") {
+            window.maximize();
+        }
+        // Ao fechar: o tamanho (se não maximizada) e se estava maximizada.
+        window.on_close(|width, height, maximized| {
+            if !maximized && width > 0 && height > 0 {
+                crate::prefs::write("window.width", &width.to_string());
+                crate::prefs::write("window.height", &height.to_string());
+            }
+            crate::prefs::write("window.maximized", if maximized { "1" } else { "0" });
+        });
+    }
     window.present();
     // Ajuda de conferência visual: com a captura pedida, `DRACMA_SNAPSHOT_PICKER=1` já abre o modal de mês.
     if std::env::var_os("DRACMA_SNAPSHOT").is_some()
@@ -380,6 +557,28 @@ impl Shell {
         self.apply();
     }
 
+    fn font_cell(&self, area: FontArea) -> &Cell<u32> {
+        match area {
+            FontArea::Sidebar => &self.font_sidebar,
+            FontArea::Panels => &self.font,
+        }
+    }
+
+    /// Muda o tamanho da fonte de `area` (dentro dos limites), guarda e reestiliza. `None`: volta ao padrão.
+    pub(crate) fn set_font(&self, area: FontArea, size: Option<u32>) {
+        let size = size
+            .unwrap_or(FONT_DEFAULT)
+            .clamp(FONT_RANGE.0, FONT_RANGE.1);
+        self.font_cell(area).set(size);
+        crate::prefs::write(area.pref(), &size.to_string());
+        self.apply();
+    }
+
+    /// O tamanho atual da fonte de `area`, em px.
+    pub(crate) fn font_size(&self, area: FontArea) -> u32 {
+        self.font_cell(area).get()
+    }
+
     /// Em modo automático, acompanha o sistema quando ele muda de tema.
     fn follow_system(&self) {
         if self.theme.get() == Theme::System && gtk::system_prefers_dark() != self.dark.get() {
@@ -398,7 +597,8 @@ impl Shell {
         let dark = theme.is_dark(system);
         self.dark.set(dark);
         gtk::set_dark_widgets(if theme == Theme::System { system } else { dark });
-        self.sheet.load(&css(dark));
+        self.sheet
+            .load(&css(dark, self.font.get(), self.font_sidebar.get()));
     }
 
     /// Destaca, no seletor, o botão do tema escolhido.
@@ -415,6 +615,9 @@ impl Shell {
     /// Abre a tela e a carrega.
     pub(crate) fn show(&self, screen: Screen) {
         self.screen.set(screen);
+        if !snapshot_mode() {
+            crate::prefs::write("screen", screen.key());
+        }
         for (item, button) in &self.menu {
             if *item == screen {
                 let _ = button.class("dr-selected");
@@ -427,6 +630,7 @@ impl Shell {
         } else {
             self.settings.remove_class("dr-selected");
         }
+        self.plain_head();
         self.title.set_text(screen.label());
         self.actions.clear();
         if screen == Screen::Accounts {
@@ -436,6 +640,16 @@ impl Shell {
         self.reload();
     }
 
+    /// O cabeçalho comum: título à esquerda, nada antes dele.
+    pub(crate) fn plain_head(&self) {
+        self.lead.clear();
+        let _ = self.lead.min_width(scale(HEAD_SIDE));
+        let _ = self.right.min_width(scale(HEAD_SIDE));
+        let _ = self.title.halign(Align::Center);
+        self.scroller.set_vertical_scroll(true);
+        self.period_box.set_visible(self.screen.get().periodic());
+    }
+
     /// Recarrega a tela atual.
     fn reload(&self) {
         let generation = self.generation.get() + 1;
@@ -443,19 +657,23 @@ impl Shell {
         self.body.clear();
         match self.screen.get() {
             Screen::Accounts => self.load_accounts(),
+            Screen::Statement => self.load_statement(),
             Screen::Settings => self.settings_page(),
             screen => self.placeholder(screen),
         }
     }
 
     /// Vai `months` meses para frente (ou para trás).
-    fn move_period(&self, months: i32) {
+    pub(crate) fn move_period(&self, months: i32) {
         self.set_period(self.period.get().plus_months(months));
     }
 
     /// Muda o mês; a tela recarrega se for periódica.
     fn set_period(&self, month: YearMonth) {
         self.period.set(month);
+        if !snapshot_mode() {
+            crate::prefs::write("period", &format!("{}-{:02}", month.year(), month.month()));
+        }
         self.show_period();
         if self.screen.get().periodic() {
             self.reload();
@@ -508,6 +726,12 @@ impl Shell {
         self.set_period(self.picker.pending.get());
     }
 
+    /// O mês do período como o servidor lê no cabeçalho `Periodo`: `yyyyMM`.
+    pub(crate) fn period_token(&self) -> String {
+        let month = self.period.get();
+        format!("{:04}{:02}", month.year(), month.month())
+    }
+
     /// O mês no seletor, por extenso (`Dezembro 2026`).
     fn show_period(&self) {
         let month = self.period.get();
@@ -531,9 +755,19 @@ impl Shell {
             }
         }
         match keyval {
+            key::ESCAPE if self.screen.get() == Screen::Statement => {
+                if !self.entry_back() {
+                    return false;
+                }
+            }
+            // Alt+← volta dos detalhes da transação; fora deles (e nas outras telas) muda o mês.
+            key::LEFT if modifiers.alt() => {
+                if !(self.screen.get() == Screen::Statement && self.entry_back()) {
+                    self.move_period(-1);
+                }
+            }
             key::F5 => self.reload(),
-            key::LEFT if modifiers.ctrl() => self.move_period(-1),
-            key::RIGHT if modifiers.ctrl() => self.move_period(1),
+            key::RIGHT if modifiers.alt() => self.move_period(1),
             _ => return false,
         }
         true
@@ -724,4 +958,19 @@ fn snapshot_if_asked(window: gtk::Window) {
         );
         std::process::exit(i32::from(!saved));
     });
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::*;
+
+    #[test]
+    fn scales_every_pixel_font_size() {
+        let css = "a { font-size: 15px; } b { font-size: 22px; color: red; } c { font-size: 0; }";
+        assert_eq!(scaled(css, 15), css);
+        assert_eq!(
+            scaled(css, 30),
+            "a { font-size: 30px; } b { font-size: 44px; color: red; } c { font-size: 0; }"
+        );
+    }
 }

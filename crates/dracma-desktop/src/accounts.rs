@@ -40,7 +40,7 @@ pub struct AccountsView {
 fn load_open() -> HashSet<String> {
     prefs::read(OPEN_FILE)
         .unwrap_or_default()
-        .lines()
+        .split(['\n', ','])
         .filter(|line| !line.is_empty())
         .map(str::to_owned)
         .collect()
@@ -49,7 +49,7 @@ fn load_open() -> HashSet<String> {
 fn save_open(open: &HashSet<String>) {
     let mut ids: Vec<&str> = open.iter().map(String::as_str).collect();
     ids.sort_unstable();
-    prefs::write(OPEN_FILE, &ids.join("\n"));
+    prefs::write(OPEN_FILE, &ids.join(","));
 }
 
 /// Texto de um valor, ou vazio.
@@ -196,7 +196,7 @@ impl Shell {
         });
         self.body.append(search);
 
-        let list = Widget::vbox(0).class("dr-tree");
+        let list = Widget::vbox(0).class("dr-tree").class("dr-card");
         let rows: Vec<RowView> = accounts
             .into_iter()
             .map(|account| {
@@ -696,6 +696,53 @@ impl Shell {
                 view.open.extend(ids);
                 drop(view);
                 self.apply_tree();
+            }
+            "statement" => self.show(crate::screen::Screen::Statement),
+            "entry" | "entry-delete" | "entry-edit" | "entry-reverse" | "entry-long" => {
+                let delete = step == "entry-delete";
+                let mode = match step {
+                    "entry-edit" => crate::entry::Mode::Edit,
+                    "entry-reverse" => crate::entry::Mode::Reverse,
+                    _ => crate::entry::Mode::View,
+                };
+                self.show(crate::screen::Screen::Statement);
+                self.move_period(-1);
+                let long = step == "entry-long";
+                self.background(
+                    move |api| {
+                        if long {
+                            return Ok(Some("54e8a3ae-3999-49ed-be6d-037bc89b9b67".to_owned()));
+                        }
+                        api.statement("/extrato", "202611")
+                            .map(|v| v.ledger.and_then(|l| l.lines.first().map(|x| x.id.clone())))
+                    },
+                    move |shell, result| {
+                        if let Ok(Some(id)) = result {
+                            if delete {
+                                shell.open_entry_deletion(&id);
+                            } else {
+                                shell.show_entry(&id, mode, None);
+                            }
+                        }
+                    },
+                );
+            }
+            "statement-only" => {
+                self.show(crate::screen::Screen::Statement);
+                self.move_period(-1);
+                let me = self.me.clone();
+                gtk::after(700, move || {
+                    if let Some(shell) = me.upgrade() {
+                        let id = shell.statement.borrow().first_id();
+                        if let Some(id) = id {
+                            shell.statement_only_pub(&id);
+                        }
+                    }
+                });
+            }
+            "statement-prev" => {
+                self.show(crate::screen::Screen::Statement);
+                self.move_period(-1);
             }
             "settings" => self.show(crate::screen::Screen::Settings),
             "settings-toast" => {
