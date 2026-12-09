@@ -1,9 +1,12 @@
 //! Erros de domínio (`br.commons.business`).
 //!
-//! A `key` é chave de tradução, não texto pronto: o texto sai no idioma de quem pergunta (`render`, junto com
-//! `locale`, na F1.2), nunca no instante em que o erro nasce. `BusinessException` não existe: o erro é valor e
+//! A `key` é chave de tradução, não texto pronto: o texto sai no idioma de quem pergunta ([`BusinessError::render`]),
+//! nunca no instante em que o erro nasce. `BusinessException` não existe: o erro é valor e
 //! implementa [`std::error::Error`].
 
+use crate::locale::formats::Value;
+use crate::locale::i18n;
+use crate::locale::l10n::Locale;
 use std::fmt;
 
 /// Argumento de uma mensagem de erro; compara por conteúdo.
@@ -155,6 +158,35 @@ impl BusinessError {
         }
     }
 
+    /// O texto no idioma de quem pergunta; `Infrastructure` já vem localizado.
+    pub fn render(&self, locale: Locale) -> String {
+        match self {
+            Self::Infrastructure(message) => message.clone(),
+            _ => i18n::of_in(self.key(), locale, &self.values()),
+        }
+    }
+
+    /// Como [`BusinessError::render`], no idioma do processo.
+    pub fn render_default(&self) -> String {
+        self.render(Locale::current())
+    }
+
+    /// Registra o texto em `ERROR`. O texto vai como argumento, nunca como formato: pode trazer `%` ou `{}`.
+    pub fn to_console(&self) {
+        crate::error!("{}", self.render_default());
+    }
+
+    fn values(&self) -> Vec<Value> {
+        self.args()
+            .iter()
+            .map(|arg| match arg {
+                Arg::Text(text) => Value::Str(text.clone()),
+                Arg::Int(value) => Value::Int(*value),
+                Arg::Bool(value) => Value::Str(value.to_string()),
+            })
+            .collect()
+    }
+
     fn kind(&self) -> &'static str {
         match self {
             Self::NotFound { .. } => "NotFound",
@@ -187,6 +219,7 @@ impl std::error::Error for BusinessError {}
 #[cfg(test)]
 mod tests {
     use super::BusinessError;
+    use crate::locale::Locale;
 
     /// Regressão (C17): os argumentos comparavam por referência.
     #[test]
@@ -207,6 +240,33 @@ mod tests {
             BusinessError::not_found("k", args![1, "a"]).to_string(),
             "NotFound[key=k, args=[1, a]]"
         );
+    }
+
+    #[test]
+    fn render_translates_the_key_in_the_locale_of_whoever_asks() {
+        use crate::locale::i18n::{self, Source};
+        i18n::register(
+            "business.test.",
+            Source {
+                pt_br: "business.test.stock=Estoque de %s: %d unidades",
+                en_us: "business.test.stock=Stock of %s: %d units",
+            },
+        );
+        let error = BusinessError::business_rule("business.test.stock", args!["café", 1500]);
+        assert_eq!(
+            error.render(Locale::PtBr),
+            "Estoque de café: 1.500 unidades"
+        );
+        assert_eq!(error.render(Locale::EnUs), "Stock of café: 1,500 units");
+        let unknown = BusinessError::not_found("business.test.nope", args![]);
+        assert_eq!(unknown.render(Locale::PtBr), "business.test.nope");
+    }
+
+    #[test]
+    fn infrastructure_renders_as_is() {
+        let error = BusinessError::Infrastructure("porta ocupada 100%".to_owned());
+        assert_eq!(error.render(Locale::EnUs), "porta ocupada 100%");
+        assert_eq!(error.render_default(), "porta ocupada 100%");
     }
 
     #[test]

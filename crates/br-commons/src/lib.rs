@@ -13,6 +13,8 @@ pub mod business;
 pub mod chrono;
 pub mod crypto;
 pub mod debug;
+pub mod locale;
+pub mod logger;
 pub mod mapper;
 pub mod math;
 pub mod meta;
@@ -28,3 +30,15 @@ pub use mapper::Mapper;
 pub use parser::Parser;
 pub use result::ResultExt;
 pub use tuple::Tuple;
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    /// Serializa testes que mexem em estado global (logger, destino de `debug`).
+    pub(crate) fn lock() -> MutexGuard<'static, ()> {
+        LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}

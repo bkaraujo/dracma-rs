@@ -1,6 +1,6 @@
 //! Tempo de execução para depuração (`br.commons.debug.Execution`).
 //!
-//! O trabalho sempre roda; o tempo só é escrito quando há um destino ([`set_sink`]). Na F1.2 o `logger` liga o
+//! O trabalho sempre roda; o tempo só é escrito quando há um destino ([`set_sink`]). O `logger` liga o
 //! destino ao nível DEBUG. O rótulo é a origem da chamada (`arquivo:linha`), no lugar do nome do método que o
 //! Java tirava por reflexão.
 
@@ -104,6 +104,7 @@ mod tests {
     /// Um só teste: o destino é global.
     #[test]
     fn the_work_always_runs_and_its_time_is_written_only_with_a_sink() {
+        let _guard = crate::testing::lock();
         let mut runs = 0;
         set_sink(None);
         run_every_variant(&mut runs);
