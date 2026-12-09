@@ -9,7 +9,10 @@
 //! - Sem reflexão: `Meta`/`RT` não existem; a origem de uma chamada vem de [`meta::caller`] (`#[track_caller]`).
 //! - Sem exceções: erros são valores ([`business::BusinessError`], erros de cada módulo).
 
+pub mod annotation;
 pub mod business;
+pub mod cache;
+pub mod cdi;
 pub mod chrono;
 pub mod crypto;
 pub mod debug;
@@ -17,7 +20,9 @@ pub mod locale;
 pub mod logger;
 pub mod mapper;
 pub mod math;
+pub mod message;
 pub mod meta;
+pub mod module;
 pub mod money;
 pub mod parser;
 pub mod result;

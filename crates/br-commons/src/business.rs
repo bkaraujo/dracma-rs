@@ -7,7 +7,21 @@
 use crate::locale::formats::Value;
 use crate::locale::i18n;
 use crate::locale::l10n::Locale;
+use crate::message::Message;
 use std::fmt;
+
+/// Evento de negócio: mensagem do [`crate::message::MessageBus`] do grupo `dyn BusinessEvent`, para quem quer ouvir
+/// todos. Implemente com [`business_event!`].
+pub trait BusinessEvent: Message {}
+
+/// Implementa [`Message`] e [`BusinessEvent`] para `Tipo`, no grupo `dyn BusinessEvent`.
+#[macro_export]
+macro_rules! business_event {
+    ($type:ty) => {
+        $crate::message!($type: dyn $crate::business::BusinessEvent);
+        impl $crate::business::BusinessEvent for $type {}
+    };
+}
 
 /// Argumento de uma mensagem de erro; compara por conteúdo.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -267,6 +281,25 @@ mod tests {
         let error = BusinessError::Infrastructure("porta ocupada 100%".to_owned());
         assert_eq!(error.render(Locale::EnUs), "porta ocupada 100%");
         assert_eq!(error.render_default(), "porta ocupada 100%");
+    }
+
+    #[test]
+    fn business_event_reaches_group_listeners() {
+        use crate::message::{MessageBus, MessageResult};
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct Paid;
+        business_event!(Paid);
+        let bus = MessageBus::new();
+        let seen = Arc::new(AtomicUsize::new(0));
+        let seen_in = seen.clone();
+        bus.subscribe_group::<dyn super::BusinessEvent>(move |_| {
+            seen_in.fetch_add(1, Ordering::SeqCst);
+            MessageResult::Consumed
+        });
+        bus.submit(&Paid);
+        assert_eq!(seen.load(Ordering::SeqCst), 1);
     }
 
     #[test]
