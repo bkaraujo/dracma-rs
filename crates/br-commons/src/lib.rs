@@ -26,6 +26,7 @@ pub mod module;
 pub mod money;
 pub mod parser;
 pub mod result;
+pub mod serializer;
 pub mod strings;
 pub mod text;
 pub mod threads;
