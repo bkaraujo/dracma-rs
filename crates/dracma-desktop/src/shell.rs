@@ -33,7 +33,7 @@ pub struct Shell {
     pub(crate) me: Weak<Shell>,
     pub(crate) config: Config,
     api: Api,
-    screen: Cell<Screen>,
+    pub(crate) screen: Cell<Screen>,
     period: Cell<YearMonth>,
     /// Número da carga atual da tela: resposta de uma carga antiga (o usuário já trocou de tela) é descartada.
     pub(crate) generation: Cell<u64>,
@@ -70,11 +70,13 @@ pub struct Shell {
     toast: Toast,
 }
 
-/// A janela modal das telas (formulários, confirmações): camada sobre a janela, sem fechar por clique fora nem por Esc.
+/// A janela modal das telas (formulários, confirmações): camada sobre a janela, sem fechar por clique fora; Esc só nas exclusões ([`Shell::cancel_on_escape`]).
 struct Dialog {
     layer: Widget,
     card: Widget,
     open: Cell<bool>,
+    /// Esc cancela (as confirmações de exclusão); nos formulários não, para não perder o que foi digitado.
+    escapes: Cell<bool>,
     /// Muda a cada conteúdo novo: o foco agendado de um conteúdo antigo não vale.
     version: Cell<u64>,
 }
@@ -109,6 +111,16 @@ fn formats() -> Formats {
 pub(crate) fn action(weak: &Weak<Shell>, text: &str, run: impl Fn(&Shell) + 'static) -> Widget {
     let weak = weak.clone();
     Widget::button(text, move || {
+        if let Some(shell) = weak.upgrade() {
+            run(&shell);
+        }
+    })
+}
+
+/// Como [`action`], com o ícone e o nome de `screen` (a barra lateral).
+fn icon_action(weak: &Weak<Shell>, screen: Screen, run: impl Fn(&Shell) + 'static) -> Widget {
+    let weak = weak.clone();
+    Widget::icon_button(screen.icon(), screen.label(), move || {
         if let Some(shell) = weak.upgrade() {
             run(&shell);
         }
@@ -301,22 +313,18 @@ pub fn build(app: Application, config: &Config) {
         let menu = Screen::MENU
             .iter()
             .map(|&screen| {
-                let button = action(weak, screen.label(), move |shell| shell.show(screen))
+                let button = icon_action(weak, screen, move |shell| shell.show(screen))
                     .flat()
-                    .left()
                     .class("dr-row");
                 sidebar.append(button);
                 (screen, button)
             })
             .collect();
         sidebar.append(Widget::label("").expand(false, true).valign(Align::Fill));
-        let settings = action(weak, Screen::Settings.label(), |shell| {
-            shell.show(Screen::Settings)
-        })
-        .flat()
-        .left()
-        .class("dr-row")
-        .expand(true, false);
+        let settings = icon_action(weak, Screen::Settings, |shell| shell.show(Screen::Settings))
+            .flat()
+            .class("dr-row")
+            .expand(true, false);
         let switch = Widget::hbox(0).class("dr-theme").valign(Align::Center);
         let theme_buttons: Vec<(Theme, Widget)> = Theme::ALL
             .iter()
@@ -513,6 +521,7 @@ fn build_dialog() -> Dialog {
         layer,
         card,
         open: Cell::new(false),
+        escapes: Cell::new(false),
         version: Cell::new(0),
     }
 }
@@ -651,13 +660,14 @@ impl Shell {
     }
 
     /// Recarrega a tela atual.
-    fn reload(&self) {
+    pub(crate) fn reload(&self) {
         let generation = self.generation.get() + 1;
         self.generation.set(generation);
         self.body.clear();
         match self.screen.get() {
             Screen::Accounts => self.load_accounts(),
             Screen::Statement => self.load_statement(),
+            Screen::Installments => self.load_installments(),
             Screen::Settings => self.settings_page(),
             screen => self.placeholder(screen),
         }
@@ -743,7 +753,11 @@ impl Shell {
     }
 
     fn on_key(&self, keyval: u32, modifiers: Modifiers) -> bool {
-        // Com o modal aberto, os atalhos da tela ficam de fora (e Esc não fecha: só Cancelar/Selecionar).
+        // Com o modal aberto, os atalhos da tela ficam de fora; Esc só fecha a confirmação de exclusão (nos outros: Cancelar).
+        if self.dialog.open.get() && self.dialog.escapes.get() && keyval == key::ESCAPE {
+            self.close_dialog();
+            return true;
+        }
         if self.picker.open.get() || self.dialog.open.get() {
             return false;
         }
@@ -755,14 +769,14 @@ impl Shell {
             }
         }
         match keyval {
-            key::ESCAPE if self.screen.get() == Screen::Statement => {
+            key::ESCAPE if self.screen.get().periodic() => {
                 if !self.entry_back() {
                     return false;
                 }
             }
             // Alt+← volta dos detalhes da transação; fora deles (e nas outras telas) muda o mês.
             key::LEFT if modifiers.alt() => {
-                if !(self.screen.get() == Screen::Statement && self.entry_back()) {
+                if !(self.screen.get().periodic() && self.entry_back()) {
                     self.move_period(-1);
                 }
             }
@@ -794,6 +808,7 @@ impl Shell {
         self.dialog.version.set(version);
         self.dialog.card.clear();
         self.dialog.card.append(content);
+        self.dialog.escapes.set(false);
         self.dialog.open.set(true);
         self.dialog.layer.set_visible(true);
         if let Some(field) = focus {
@@ -807,6 +822,11 @@ impl Shell {
                 }
             });
         }
+    }
+
+    /// Faz o Esc cancelar a janela modal aberta (as confirmações de exclusão).
+    pub(crate) fn cancel_on_escape(&self) {
+        self.dialog.escapes.set(true);
     }
 
     /// Fecha a janela modal (só por Cancelar ou ao concluir; clicar fora não fecha).

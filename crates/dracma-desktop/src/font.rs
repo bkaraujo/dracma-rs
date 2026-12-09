@@ -1,4 +1,5 @@
-//! A fonte Inter (SIL OFL, `fonts/Inter-LICENSE.txt`), a mesma do OpenBoard, embutida no executável.
+//! As fontes embutidas no executável: a Inter (SIL OFL, `fonts/Inter-LICENSE.txt`), a mesma do OpenBoard, e a Font Awesome
+//! Free sólida (ícones da barra lateral; `fonts/FontAwesome-LICENSE.txt`).
 
 use br_commons::gui::gtk;
 use std::env;
@@ -6,25 +7,29 @@ use std::fs;
 use std::path::PathBuf;
 
 const INTER: &[u8] = include_bytes!("../fonts/InterVariable.ttf");
+const AWESOME: &[u8] = include_bytes!("../fonts/FontAwesomeSolid.ttf");
 
-/// Torna a Inter visível só a este processo: grava o arquivo no cache do usuário (se mudou) e o entrega ao fontconfig.
+/// Torna as fontes visíveis só a este processo: grava cada arquivo no cache do usuário (se mudou) e o entrega ao fontconfig.
 ///
 /// Falha em silêncio: a fonte do desktop assume.
 pub fn load() {
-    let Some(path) = cache().map(|folder| folder.join("InterVariable.ttf")) else {
+    let Some(folder) = cache() else {
         return;
     };
-    let current = fs::metadata(&path).is_ok_and(|meta| meta.len() == INTER.len() as u64);
-    if !current {
-        let written = path
-            .parent()
-            .is_some_and(|folder| fs::create_dir_all(folder).is_ok())
-            && fs::write(&path, INTER).is_ok();
-        if !written {
-            return;
+    for (name, bytes) in [
+        ("InterVariable.ttf", INTER),
+        ("FontAwesomeSolid.ttf", AWESOME),
+    ] {
+        let path = folder.join(name);
+        let current = fs::metadata(&path).is_ok_and(|meta| meta.len() == bytes.len() as u64);
+        if !current {
+            let written = fs::create_dir_all(&folder).is_ok() && fs::write(&path, bytes).is_ok();
+            if !written {
+                continue;
+            }
         }
+        gtk::add_font_file(&path);
     }
-    gtk::add_font_file(&path);
 }
 
 /// `$XDG_CACHE_HOME/dracma` ou `~/.cache/dracma`.

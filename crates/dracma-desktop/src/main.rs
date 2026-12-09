@@ -5,6 +5,7 @@ mod api;
 mod config;
 mod entry;
 mod font;
+mod installments;
 mod prefs;
 mod screen;
 mod settings;
