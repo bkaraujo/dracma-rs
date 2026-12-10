@@ -12,5 +12,8 @@ dracma-budget.workspace = true
 dracma-project.workspace = true
 dracma-ingest.workspace = true
 
+[dev-dependencies]
+br-commons = { workspace = true, features = ["testing"] }
+
 [lints]
 workspace = true

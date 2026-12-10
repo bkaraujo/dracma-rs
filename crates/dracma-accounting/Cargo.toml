@@ -8,5 +8,8 @@ publish.workspace = true
 [dependencies]
 br-commons.workspace = true
 
+[dev-dependencies]
+br-commons = { workspace = true, features = ["testing"] }
+
 [lints]
 workspace = true
