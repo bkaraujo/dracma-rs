@@ -19,10 +19,46 @@ use std::rc::Rc;
 /// Cada relatório guarda os seus grupos abertos (as contas de um não são as do outro).
 fn open_key(screen: Screen) -> &'static str {
     if screen == Screen::Evolution {
-        "evolution-open"
+        "screen.evolution.open"
     } else {
-        "net-worth-open"
+        "screen.net-worth.open"
     }
+}
+
+/// A chave de `field` (`period`, `length`) nas preferências do relatório de `screen`.
+fn query_key(screen: Screen, field: &str) -> String {
+    let group = if screen == Screen::Evolution {
+        "evolution"
+    } else {
+        "net-worth"
+    };
+    format!("screen.{group}.{field}")
+}
+
+/// O período (`aaaa-mm`) e a quantidade de meses guardados do relatório, se houver.
+fn saved_query(screen: Screen) -> Option<Query> {
+    let period = prefs::read(&query_key(screen, "period"))?;
+    let (year, month) = period.split_once('-')?;
+    let (year, month) = (year.parse::<i32>().ok()?, month.parse::<i32>().ok()?);
+    let span = prefs::read(&query_key(screen, "length"))?
+        .parse::<i32>()
+        .ok()?;
+    ((1..=12).contains(&month) && span > 0).then_some(Query {
+        set: true,
+        year,
+        month,
+        span,
+        planned: false,
+    })
+}
+
+/// Guarda o período e a quantidade de meses escolhidos.
+fn save_query(screen: Screen, query: &Query) {
+    prefs::write(
+        &query_key(screen, "period"),
+        &format!("{}-{:02}", query.year, query.month),
+    );
+    prefs::write(&query_key(screen, "length"), &query.span.to_string());
 }
 
 /// O recorte escolhido de um relatório; `set` é falso até o servidor dizer o padrão dele.
@@ -157,6 +193,12 @@ impl Shell {
     /// Entrada na tela, F5 e troca de filtro: lê o relatório com o recorte escolhido (ou o padrão do servidor).
     pub(crate) fn load_report(&self) {
         let screen = self.screen.get();
+        if !self.query(screen).set {
+            // Primeira leitura da sessão: o recorte da sessão anterior, se foi guardado.
+            if let Some(query) = saved_query(screen) {
+                self.set_query(screen, query);
+            }
+        }
         self.actions.clear();
         self.entry_edit.borrow_mut().close();
         self.plain_head();
@@ -319,6 +361,7 @@ impl Shell {
                 .unwrap_or(query.month);
             query.span = pick(span, &spans_list).unwrap_or(query.span);
             shell.set_query(screen, query);
+            save_query(screen, &query);
             shell.load_report();
         });
         for (label, control) in [("ANO", year), ("MÊS", month), ("MESES", span)] {

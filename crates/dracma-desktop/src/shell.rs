@@ -207,7 +207,7 @@ fn restored() -> (Screen, Option<YearMonth>) {
     if snapshot_mode() {
         return (Screen::Accounts, None);
     }
-    let screen = crate::prefs::read("screen")
+    let screen = crate::prefs::read("screen.current")
         .and_then(|key| Screen::from_key(&key))
         .unwrap_or(Screen::Accounts);
     let period = crate::prefs::read("period").and_then(|text| {
@@ -304,9 +304,6 @@ fn scaled(style: &str, font: u32) -> String {
 /// Monta a janela e liga o laço.
 pub fn build(app: Application, config: &Config) {
     let system_at_start = gtk::system_prefers_dark();
-    if !snapshot_mode() {
-        crate::prefs::migrate();
-    }
     let theme = Theme::load();
     let dark = theme.is_dark(system_at_start);
     gtk::set_dark_widgets(if theme == Theme::System {
@@ -682,7 +679,7 @@ impl Shell {
     pub(crate) fn show(&self, screen: Screen) {
         self.screen.set(screen);
         if !snapshot_mode() {
-            crate::prefs::write("screen", screen.key());
+            crate::prefs::write("screen.current", screen.key());
         }
         for (item, button) in &self.menu {
             if *item == screen {

@@ -1,19 +1,43 @@
-# Lookup: -Ddracma.config=<file> | env DRACMA_CONFIG | ./application.yaml
-# PostgreSQL of docker-compose.yml (docker compose up -d); the tests use H2 (src/test/resources/application.yaml)
-database:
-  name: dracma
-  driver: org.postgresql.Driver
-  url: jdbc:postgresql://localhost:5432/dracma
-  username: dracma
-  # password: DRACMA_DB_PASSWORD of the environment or of .env (see .env.example)
-  migrations: db/migration
-  pool:
-    min: 3
-    max: 10
-    connection-timeout: 30000
-web:
-  port: 9000
-
-logger:
-  level: info
-  # br.commons.persistence.jdbc: VERBOSE
+dracma:
+  mode: client # server, standalone
+  logger:
+    level: info
+  server:
+    database:
+      name: dracma
+      driver: org.postgresql.Driver
+      url: jdbc:postgresql://localhost:5432/dracma
+      username: dracma
+      # password: DRACMA_DB_PASSWORD of the environment or of .env (see .env.example)
+      migrations: db/migration
+      pool:
+        min: 3
+        max: 10
+        connection-timeout: 30000
+    web:
+      port: 9000
+  client:
+    api:
+      server: http://localhost:9000
+    window:
+      width: 2305
+      height: 1496
+      maximized: 0
+    ui:
+      theme: dark
+      font:
+        panels: 16
+        sidebar: 12
+    period: 2027-04
+    screen:
+      current: import
+      accounts:
+        open: c6ed069e-29b6-462d-995d-ab22b3b951ad
+      evolution:
+        period: 2027-04
+        length: 12
+        open: "00000000-0000-0000-0000-000000000004,00000000-0000-0000-0000-000000000005"
+      net-worth:
+        period: 2027-04
+        length: 12
+        open: "00000000-0000-0000-0000-000000000001,00000000-0000-0000-0000-000000000002"

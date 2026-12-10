@@ -1,7 +1,7 @@
-//! A configuração (`application.yaml`, como no Java): banco, porta web e níveis de log.
+//! A configuração (`application.yaml`): banco e porta web em `dracma.server`, níveis de log em `dracma.logger`.
 //!
 //! O arquivo vem de `--config <arquivo>`, senão de [`ENVIRONMENT`], senão [`DEFAULT_FILE`]. A senha do banco vem de
-//! [`PASSWORD`] do ambiente, senão do [`DOTENV`], senão de `database.password`. A URL do banco é a do JDBC
+//! [`PASSWORD`] do ambiente, senão do [`DOTENV`], senão de `dracma.server.database.password`. A URL do banco é a do JDBC
 //! (`jdbc:postgresql://host:porta/banco?currentSchema=esquema`), para o mesmo arquivo servir às duas aplicações.
 
 use br_commons::locale::i18n;
@@ -23,7 +23,7 @@ pub const DOTENV: &str = ".env";
 /// A chave de [`Configuration::log_levels`] do nível global.
 pub const GLOBAL_LEVEL: &str = "";
 
-const LOGGER: &str = "logger";
+const LOGGER: &str = "dracma.logger";
 
 /// O arquivo de configuração lido.
 pub struct Configuration {
@@ -57,7 +57,7 @@ impl Configuration {
     /// Lê `path`.
     ///
     /// # Errors
-    /// Arquivo ausente ou ilegível, YAML inválido ou sem `database.url`.
+    /// Arquivo ausente ou ilegível, YAML inválido ou sem `dracma.server.database.url`.
     pub fn load(path: &Path) -> Result<Self, String> {
         let shown = absolute(path);
         if !path.is_file() {
@@ -70,10 +70,10 @@ impl Configuration {
             document,
             path: path.to_path_buf(),
         };
-        if configuration.text("database.url").is_none() {
+        if configuration.text("dracma.server.database.url").is_none() {
             return Err(i18n::of(
                 "config.missing_key",
-                &["database.url".into(), shown.as_str().into()],
+                &["dracma.server.database.url".into(), shown.as_str().into()],
             ));
         }
         Ok(configuration)
@@ -94,32 +94,37 @@ impl Configuration {
     }
 
     fn database_with(&self, password: &str) -> Result<Database, String> {
-        let url = self.text("database.url").unwrap_or_default();
+        let url = self.text("dracma.server.database.url").unwrap_or_default();
         let parsed = JdbcUrl::parse(&url)?;
-        let user = self.text("database.username").unwrap_or_default();
+        let user = self
+            .text("dracma.server.database.username")
+            .unwrap_or_default();
         let mut connection =
             Config::new(&parsed.host, parsed.port, &user, password, &parsed.database);
         if let Some(schema) = &parsed.schema {
             connection = connection.with_parameter("search_path", &quote(schema));
         }
         let name = self
-            .text("database.name")
+            .text("dracma.server.database.name")
             .unwrap_or_else(|| "dracma".to_owned());
         let mut pool = PoolConfig::new(
             &name,
-            self.number("database.pool.min")?.unwrap_or(1),
-            self.number("database.pool.max")?.unwrap_or(10),
+            self.number("dracma.server.database.pool.min")?.unwrap_or(1),
+            self.number("dracma.server.database.pool.max")?
+                .unwrap_or(10),
         );
-        if let Some(millis) = self.number("database.pool.connection-timeout")? {
+        if let Some(millis) = self.number("dracma.server.database.pool.connection-timeout")? {
             pool.connection_timeout = Duration::from_millis(millis as u64);
         }
         pool.idle_timeout = self
-            .number("database.pool.idle-timeout")?
+            .number("dracma.server.database.pool.idle-timeout")?
             .map(|millis| Duration::from_millis(millis as u64));
         pool.max_lifetime = self
-            .number("database.pool.max-lifetime")?
+            .number("dracma.server.database.pool.max-lifetime")?
             .map(|millis| Duration::from_millis(millis as u64));
-        pool.validate = self.text("database.pool.validation-query").is_some();
+        pool.validate = self
+            .text("dracma.server.database.pool.validation-query")
+            .is_some();
         Ok(Database {
             connection,
             pool,
@@ -132,12 +137,12 @@ impl Configuration {
     /// # Errors
     /// Valor que não é uma porta.
     pub fn web_port(&self) -> Result<Option<u16>, String> {
-        match self.text("web.port") {
+        match self.text("dracma.server.web.port") {
             None => Ok(None),
             Some(text) => text
                 .parse()
                 .map(Some)
-                .map_err(|_| invalid_value("web.port", &text)),
+                .map_err(|_| invalid_value("dracma.server.web.port", &text)),
         }
     }
 
@@ -170,14 +175,14 @@ impl Configuration {
             .collect()
     }
 
-    /// `environment`, senão [`PASSWORD`] de `dotenv`, senão `database.password`; em branco conta como ausente.
+    /// `environment`, senão [`PASSWORD`] de `dotenv`, senão `dracma.server.database.password`; em branco conta como ausente.
     pub fn password(&self, environment: Option<&str>, dotenv: &Path) -> String {
         environment
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
             .or_else(|| self::dotenv(dotenv, PASSWORD))
-            .or_else(|| self.text("database.password"))
+            .or_else(|| self.text("dracma.server.database.password"))
             .unwrap_or_default()
     }
 
@@ -297,7 +302,8 @@ mod tests {
         }
     }
 
-    const URL: &str = "database:\n  url: jdbc:postgresql://localhost:5432/dracma\n";
+    const URL: &str =
+        "dracma:\n  server:\n    database:\n      url: jdbc:postgresql://localhost:5432/dracma\n";
 
     fn load(folder: &Folder, logging: &str) -> Configuration {
         Configuration::load(&folder.write("app.yaml", &format!("{URL}{logging}"))).unwrap()
@@ -306,7 +312,10 @@ mod tests {
     #[test]
     fn when_logging_names_levels_then_the_global_one_and_each_package_are_read() {
         let folder = Folder::new("levels");
-        let configuration = load(&folder, "logger:\n  level: info\n  br.commons: DEBUG\n");
+        let configuration = load(
+            &folder,
+            "  logger:\n    level: info\n    br.commons: DEBUG\n",
+        );
         assert_eq!(
             configuration.log_levels().unwrap(),
             vec![
@@ -325,10 +334,13 @@ mod tests {
     #[test]
     fn when_a_level_is_unknown_then_it_fails() {
         let folder = Folder::new("unknown");
-        let error = load(&folder, "logger:\n  br.commons: loud\n")
+        let error = load(&folder, "  logger:\n    br.commons: loud\n")
             .log_levels()
             .unwrap_err();
-        assert_eq!(error, "Nível de log inválido `loud` em `logger.br.commons`");
+        assert_eq!(
+            error,
+            "Nível de log inválido `loud` em `dracma.logger.br.commons`"
+        );
     }
 
     #[test]
@@ -362,11 +374,13 @@ mod tests {
             none.starts_with("Arquivo de configuração não encontrado: "),
             "{none}"
         );
-        let without = Configuration::load(&folder.write("app.yaml", "web:\n  port: 1\n"))
-            .err()
-            .unwrap();
+        let without = Configuration::load(
+            &folder.write("app.yaml", "dracma:\n  server:\n    web:\n      port: 1\n"),
+        )
+        .err()
+        .unwrap();
         assert!(
-            without.starts_with("Chave obrigatória `database.url` ausente em "),
+            without.starts_with("Chave obrigatória `dracma.server.database.url` ausente em "),
             "{without}"
         );
     }
@@ -384,9 +398,10 @@ mod tests {
 
         let full = Configuration::load(&folder.write(
             "full.yaml",
-            "database:\n  name: dracma\n  url: jdbc:postgresql://db.local:5433/livro?currentSchema=drc-21\n  \
-             username: dracma\n  pool:\n    min: 3\n    max: 10\n    connection-timeout: 30000\n    \
-             validation-query: select 1\nweb:\n  port: 9100\n",
+            "dracma:\n  server:\n    database:\n      name: dracma\n      \
+             url: jdbc:postgresql://db.local:5433/livro?currentSchema=drc-21\n      username: dracma\n      \
+             pool:\n        min: 3\n        max: 10\n        connection-timeout: 30000\n        \
+             validation-query: select 1\n    web:\n      port: 9100\n",
         ))
         .unwrap();
         assert_eq!(full.web_port(), Ok(Some(9100)));
@@ -409,18 +424,19 @@ mod tests {
     #[test]
     fn a_url_that_is_not_of_postgresql_or_a_bad_number_fails() {
         let folder = Folder::new("bad");
-        let other = Configuration::load(
-            &folder.write("other.yaml", "database:\n  url: jdbc:nothing:here\n"),
-        )
+        let other = Configuration::load(&folder.write(
+            "other.yaml",
+            "dracma:\n  server:\n    database:\n      url: jdbc:nothing:here\n",
+        ))
         .unwrap();
         assert!(other.database_with("").is_err());
         let port = Configuration::load(
-            &folder.write("port.yaml", &format!("{URL}web:\n  port: muitas\n")),
+            &folder.write("port.yaml", &format!("{URL}    web:\n      port: muitas\n")),
         )
         .unwrap();
         assert!(port.web_port().is_err());
         let pool = Configuration::load(
-            &folder.write("pool.yaml", &format!("{URL}  pool:\n    max: -1\n")),
+            &folder.write("pool.yaml", &format!("{URL}      pool:\n        max: -1\n")),
         )
         .unwrap();
         assert!(pool.database_with("").is_err());
@@ -455,7 +471,7 @@ mod tests {
     fn the_password_comes_from_the_environment_then_the_dotenv_then_the_file() {
         let folder = Folder::new("password");
         let configuration = Configuration::load(
-            &folder.write("pw.yaml", &format!("{URL}  password: do-arquivo\n")),
+            &folder.write("pw.yaml", &format!("{URL}      password: do-arquivo\n")),
         )
         .unwrap();
         let dotenv = folder.write(

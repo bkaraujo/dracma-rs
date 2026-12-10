@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Onde a lista de grupos abertos é guardada.
-const OPEN_FILE: &str = "tree-open";
+const OPEN_FILE: &str = "screen.accounts.open";
 
 /// Uma linha da árvore na tela.
 struct RowView {

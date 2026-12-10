@@ -23,7 +23,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 /// Onde os grupos abertos da grade ficam guardados.
-const OPEN_KEY: &str = "budget-open";
+const OPEN_KEY: &str = "screen.budget.open";
 /// Meses do ano: as colunas da grade.
 const MONTHS: usize = 12;
 

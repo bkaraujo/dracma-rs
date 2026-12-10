@@ -112,7 +112,7 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 - **Grupos:** clicar em qualquer ponto da linha de um grupo (ou na seta) abre e fecha, como no Plano de Contas e no Orçamento
   (`ui::expander`); os valores e campos da linha têm o próprio clique. As raízes (Receita e Despesa; Ativo e Passivo)
   abrem na primeira vez; cada tela lembra os seus grupos abertos
-  (`evolution-open`, `net-worth-open` no `config.yaml`). Linhas de receita e ativo levam um fundo azulado; as de despesa e passivo,
+  (`evolution-open`, `net-worth-open` no `application.yaml`). Linhas de receita e ativo levam um fundo azulado; as de despesa e passivo,
   avermelhado.
 - **Valores:** traço (`—`) quando zero. Na Evolução, o valor e a participação na receita embaixo, sem cor. No Patrimônio, verde
   (`better`) ou vermelho (`worse`) conforme o servidor diz; sem marca, a cor do texto.
@@ -131,7 +131,7 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 - **Campo:** sem moldura até o mouse ou o foco, texto à direita, `0,00` de dica; vazio ou zero não planeja nada.
 - **Salvar** grava a grade inteira. Recusado, os campos fora de forma ficam com borda vermelha e o motivo na dica, e o motivo
   geral aparece sob a legenda; o digitado não se perde. Aceito, as marcas saem e o aviso do servidor aparece.
-- **Grupos:** receita e despesa abrem na primeira vez; os grupos abertos ficam em `budget-open` no `config.yaml`.
+- **Grupos:** receita e despesa abrem na primeira vez; os grupos abertos ficam em `budget-open` no `application.yaml`.
 
 ## Projetos
 
@@ -147,7 +147,7 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 
 ## Configuração
 
-- **Abas:** Info (servidor, origem do endereço e tamanho das fontes, gravados no `config.yaml`) e Toast (os tempos do servidor,
+- **Abas:** Info (servidor, origem do endereço e tamanho das fontes, gravados no `application.yaml`) e Toast (os tempos do servidor,
   `GET/POST /api/configuracao`).
 - **Toast, como na web:** a explicação, os dois tempos (aviso e destaque da linha editada) **lado a lado**, e Salvar; Enter em
   qualquer campo também salva. O intervalo aceito (`min`/`max` do servidor) vai no texto de ajuda e na dica do campo.
@@ -158,7 +158,7 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 ## Importação
 
 - **Duas abas** (`views/importing.rs`, `views/rules.rs`), como na web: "Importar arquivo" e "Regras de categoria". A aba, o lote em revisão
-  e a conta escolhida ficam guardados enquanto o aplicativo está aberto (não vão para o `config.yaml`).
+  e a conta escolhida ficam guardados enquanto o aplicativo está aberto (não vão para o `application.yaml`).
 - **Arquivo:** "Escolher arquivo…" abre o diálogo de arquivo do GTK (`Widget::choose_file`, filtro PDF/CSV); a senha do PDF é
   um campo mascarado, nunca guardada. "Ler arquivo" envia em `multipart/form-data` (`Api::upload`); a recusa aparece no cartão.
 - **Revisão:** cabeçalho com a origem do documento e a CONTA (trocar lê o lote de novo e descarta as escolhas); selos da
@@ -204,9 +204,31 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 
 ## Configuração local
 
-Um único arquivo YAML, `~/.config/dracma/config.yaml`, guarda tudo (tema, fontes, tamanho da janela, última tela e período,
-nível de log e o endereço da API em `api.server`). O app preserva as chaves que não conhece. Prioridade do endereço da API:
-variável `DRACMA_SERVER`, `api.server`, `web.port` do `application.yaml`, porta 9000.
+Um só arquivo, o `application.yaml` (`--config <arquivo>`, senão `DRACMA_CONFIG`, senão `./application.yaml`), serve ao servidor e ao
+desktop. O desktop guarda tudo em `dracma.client`: `api.server`, `window.{width,height,maximized}`, `ui.theme`,
+`ui.font.{panels,sidebar}`, `period`, `screen.current`, `screen.accounts.open`, `screen.budget.open` e, nos relatórios,
+`screen.{evolution,net-worth}.{period,length,open}` (período `aaaa-mm`, quantidade de meses e grupos abertos). Ao gravar, o app
+troca só a linha da chave (ou a acrescenta ao grupo): comentários, ordem e `dracma.server` ficam como estão. O nível de log é
+`dracma.logger`.
+
+Prioridade do endereço da API: servidor próprio do modo `standalone` (nunca gravado), variável `DRACMA_SERVER`,
+`dracma.client.api.server`, `dracma.server.web.port` em `localhost`, porta 9000.
+
+**Migração:** quem usava o `~/.config/dracma/config.yaml` anterior tem as preferências copiadas uma vez para `dracma.client` do
+arquivo em uso, na abertura, e só se esse arquivo ainda não tiver nenhuma delas; chaves já presentes não são sobrescritas. O antigo
+não é apagado nem lido de novo (pode ser removido à mão).
+
+## Modos de execução
+
+Um só executável, `dracma` (`cargo run -p dracma`), com `dracma.mode`:
+
+- `server`: só a API em `localhost:dracma.server.web.port`.
+- `client`: só a janela, contra `dracma.client.api.server`.
+- `standalone`: sobe a API em `localhost` (a porta de `dracma.server.web.port`, ou uma livre se estiver ocupada) e abre a janela
+  apontada para ela, sem gravar esse endereço em `api.server`.
+
+`--mode client|server|standalone` e a variável `DRACMA_MODE` mandam mais que o arquivo (ordem: argumento, variável, arquivo, `client`).
+Os binários `dracma-server` (só a API) e `dracma-desktop` (só a janela) continuam existindo, sobre as mesmas bibliotecas.
 
 ## Lista de conferência
 

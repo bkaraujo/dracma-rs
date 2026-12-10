@@ -1,30 +1,33 @@
 //! Configuração do desktop: onde está o servidor da API.
 //!
-//! Ordem: variável `DRACMA_SERVER` (URL completa); `api.server` do `config.yaml` do usuário (`~/.config/dracma`);
-//! `web.port` do `application.yaml` (o de `DRACMA_CONFIG` ou o do diretório atual), em `localhost`; porta 9000.
-//! Sem a chave `api.server`, o app a grava no `config.yaml` com o endereço em uso, para ficar à vista e editável.
+//! Ordem: servidor próprio do modo `standalone` (o app o subiu, localhost e a porta em uso); variável `DRACMA_SERVER`
+//! (URL completa); `dracma.client.api.server` do `application.yaml`; `dracma.server.web.port` do mesmo arquivo, em
+//! `localhost`; porta 9000. Sem a chave `api.server`, o app a grava no arquivo com o endereço em uso, para ficar à vista
+//! e editável; o endereço do `standalone` nunca é gravado.
 
 use br_commons::lang::yaml;
 use br_commons::serializer::Serializer;
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Variável com a URL do servidor.
 pub const SERVER_VARIABLE: &str = "DRACMA_SERVER";
-/// Variável com o caminho do `application.yaml`.
-pub const CONFIG_VARIABLE: &str = "DRACMA_CONFIG";
 const DEFAULT_PORT: i32 = 9000;
-/// A chave do endereço no `config.yaml`.
+/// A chave do endereço em `dracma.client`.
 const SAVED_KEY: &str = "api.server";
+/// A porta do servidor no `application.yaml`.
+const PORT_KEY: &str = "dracma.server.web.port";
 
 /// De onde veio a URL do servidor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Origin {
+    /// Do servidor que o modo `standalone` subiu.
+    Standalone,
     /// Da variável `DRACMA_SERVER`.
     Variable,
-    /// Da chave `api.server` do `config.yaml`.
+    /// Da chave `dracma.client.api.server`.
     Saved,
-    /// Do `web.port` do arquivo.
+    /// Do `dracma.server.web.port` do arquivo.
     File(PathBuf),
     /// Do padrão.
     Default,
@@ -40,17 +43,21 @@ pub struct Config {
 }
 
 impl Config {
-    /// Lê o ambiente e o arquivo.
-    pub fn load() -> Self {
-        let file = env::var_os(CONFIG_VARIABLE)
-            .map_or_else(|| PathBuf::from("application.yaml"), PathBuf::from);
+    /// Lê o ambiente e o `file`; `standalone` é a URL do servidor que o app subiu (vence tudo e não se grava).
+    pub fn load(file: &Path, standalone: Option<&str>) -> Self {
+        if let Some(server) = standalone {
+            return Self {
+                server: server.trim_end_matches('/').to_owned(),
+                origin: Origin::Standalone,
+            };
+        }
         let saved = crate::prefs::read(SAVED_KEY);
         let config = Self::from_all(
             env::var(SERVER_VARIABLE).ok().as_deref(),
             saved.as_deref(),
-            &file,
+            file,
         );
-        // Primeira vez: deixa o endereço em uso no `config.yaml` (a variável é temporária e não se grava).
+        // Primeira vez: deixa o endereço em uso no arquivo (a variável é temporária e não se grava).
         if saved.is_none()
             && config.origin != Origin::Variable
             && env::var_os("DRACMA_SNAPSHOT").is_none()
@@ -60,14 +67,14 @@ impl Config {
         config
     }
 
-    /// A configuração de `variable` (valor de `DRACMA_SERVER`) e do arquivo `file`, sem o `config.yaml` do usuário.
+    /// A configuração de `variable` (valor de `DRACMA_SERVER`) e do arquivo `file`, sem as preferências gravadas.
     #[cfg(test)]
-    pub fn from(variable: Option<&str>, file: &std::path::Path) -> Self {
+    pub fn from(variable: Option<&str>, file: &Path) -> Self {
         Self::from_all(variable, None, file)
     }
 
-    /// Como [`from`](Self::from), com `saved` (a chave `api.server` do `config.yaml`) entre a variável e o arquivo.
-    pub fn from_all(variable: Option<&str>, saved: Option<&str>, file: &std::path::Path) -> Self {
+    /// Como [`from`](Self::from), com `saved` (a chave `api.server`) entre a variável e a porta do arquivo.
+    pub fn from_all(variable: Option<&str>, saved: Option<&str>, file: &Path) -> Self {
         let url = |text: Option<&str>| {
             text.map(str::trim)
                 .filter(|url| !url.is_empty())
@@ -87,7 +94,7 @@ impl Config {
         }
         if file.is_file() {
             let document = yaml::from_path(Some(file));
-            if let Some(port) = document.as_int("web.port") {
+            if let Some(port) = document.as_int(PORT_KEY) {
                 return Self {
                     server: format!("http://localhost:{port}"),
                     origin: Origin::File(file.to_owned()),
@@ -103,9 +110,10 @@ impl Config {
     /// Texto curto da origem, para a tela de configuração.
     pub fn origin_text(&self) -> String {
         match &self.origin {
+            Origin::Standalone => "servidor próprio (modo standalone)".to_owned(),
             Origin::Variable => format!("variável {SERVER_VARIABLE}"),
-            Origin::Saved => "api.server do config.yaml".to_owned(),
-            Origin::File(path) => format!("web.port de {}", path.display()),
+            Origin::Saved => "dracma.client.api.server".to_owned(),
+            Origin::File(path) => format!("{PORT_KEY} de {}", path.display()),
             Origin::Default => "padrão".to_owned(),
         }
     }
@@ -126,7 +134,8 @@ mod tests {
     #[test]
     fn port_comes_from_the_file() {
         let path = std::env::temp_dir().join(format!("dracma-desktop-{}.yaml", std::process::id()));
-        std::fs::write(&path, "web:\n  port: 9001\n").unwrap_or_default();
+        std::fs::write(&path, "dracma:\n  server:\n    web:\n      port: 9001\n")
+            .unwrap_or_default();
         let config = Config::from(None, &path);
         let _ = std::fs::remove_file(&path);
         assert_eq!(config.server, "http://localhost:9001");
@@ -142,6 +151,16 @@ mod tests {
         assert_eq!(variable.server, "http://v:1");
         let blank = Config::from_all(None, Some("  "), file);
         assert_eq!(blank.origin, Origin::Default);
+    }
+
+    #[test]
+    fn standalone_wins_over_everything_and_is_not_saved() {
+        let config = Config::load(
+            Path::new("/nao/existe.yaml"),
+            Some("http://localhost:41234/"),
+        );
+        assert_eq!(config.server, "http://localhost:41234");
+        assert_eq!(config.origin, Origin::Standalone);
     }
 
     #[test]

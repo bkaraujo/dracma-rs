@@ -48,8 +48,11 @@ trap undo EXIT
 # Untracked configuration of the worktree: same as the tracked one, pointing to its schema and port
 mkdir -p "$path/.excluded"
 config=$path/.excluded/application.yaml
+# (dracma.mode: server, to expose the API; dracma.server.web.port; dracma.client.api.server to the same port)
 sed -E -e "s|^([[:space:]]*url:[[:space:]]*jdbc:postgresql:[^?[:space:]]+).*$|\1?currentSchema=$name|" \
     -e "s|^([[:space:]]*port:[[:space:]]*).*$|\1$port|" \
+    -e "s|^([[:space:]]*server:[[:space:]]*http://localhost:)[0-9]+.*$|\1$port|" \
+    -e "s|^([[:space:]]*mode:[[:space:]]*)[a-z]+.*$|\1server|" \
     "$path/application.yaml" > "$config"
 grep -q "currentSchema=$name" "$config" || die "database url not found in application.yaml"
 
