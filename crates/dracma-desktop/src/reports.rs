@@ -52,6 +52,10 @@ pub struct ReportsView {
     rows: Vec<RowView>,
     /// O primeiro endereço de janela da grade (usado pelas capturas de tela).
     first_href: Option<String>,
+    /// O endereço da janela de detalhamento aberta agora (some quando ela fecha ou é trocada).
+    pub(crate) drill: Option<String>,
+    /// A janela de onde o lançamento aberto veio: "Voltar" recarrega o relatório e a reabre.
+    pub(crate) return_drill: Option<String>,
 }
 
 fn load_open(screen: Screen) -> HashSet<String> {
@@ -486,12 +490,18 @@ impl Shell {
     }
 
     /// Abre a janela do que compõe um valor.
-    fn open_drill(&self, href: &str) {
+    pub(crate) fn open_drill(&self, href: &str) {
         let href = href.to_owned();
         self.background(
-            move |api| api.drill(&href),
+            {
+                let href = href.clone();
+                move |api| api.drill(&href)
+            },
             move |shell, result| match result {
-                Ok(drill) => shell.show_drill(&drill),
+                Ok(drill) => {
+                    shell.show_drill(&drill);
+                    shell.reports.borrow_mut().drill = Some(href);
+                }
                 Err(error) => {
                     warn!("falha na API: {error}");
                     shell.toast(Level::Error, &error.to_string());
@@ -549,6 +559,14 @@ impl Shell {
                         );
                     }
                     row.append(cell_content(&item.amount).min_width(scale(130)));
+                    // A linha toda abre o lançamento (a lixeira tem o próprio clique); "Voltar" retorna a esta janela.
+                    let (weak, open) = (self.me.clone(), item.id.clone());
+                    row.on_press(move || {
+                        if let Some(shell) = weak.upgrade() {
+                            shell.open_entry(&open);
+                        }
+                    });
+                    let _ = row.class("dr-clickable");
                     let id = item.id.clone();
                     row.append(
                         action(&self.me, solid::TRASH_CAN.text(), move |shell| {

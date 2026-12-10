@@ -161,6 +161,37 @@ fn snapshot_mode() -> bool {
         && std::env::var_os("DRACMA_SNAPSHOT_STATE").is_none()
 }
 
+/// O worktree de onde o executável veio (`.excluded/worktree/<nome>/…`), ou `None` no checkout principal.
+fn worktree_of(path: &std::path::Path) -> Option<String> {
+    let mut parts = path.components().map(|part| part.as_os_str().to_string_lossy());
+    while let Some(part) = parts.next() {
+        if part == ".excluded" && parts.next().is_some_and(|next| next == "worktree") {
+            return parts.next().map(|name| name.into_owned());
+        }
+    }
+    None
+}
+
+/// O worktree do executável em execução.
+fn current_worktree() -> Option<String> {
+    std::env::current_exe().ok().and_then(|exe| worktree_of(&exe))
+}
+
+/// O título da janela: "DRACMA", com o nome do worktree quando o executável é de um (para distinguir as instâncias).
+fn window_title() -> String {
+    current_worktree().map_or_else(|| "DRACMA".to_owned(), |name| format!("DRACMA [{name}]"))
+}
+
+/// O id da aplicação GTK (instância única): cada worktree tem o seu, para abrir ao lado do checkout principal em vez de
+/// entregar a janela à instância que já está aberta.
+pub(crate) fn application_id() -> String {
+    const BASE: &str = "br.comunidade.dracma.desktop";
+    current_worktree().map_or_else(
+        || BASE.to_owned(),
+        |name| format!("{BASE}.wt_{}", name.replace('-', "_")),
+    )
+}
+
 /// A tela e o mês da última sessão (a tela de contas e o mês de hoje, sem nada guardado).
 fn restored() -> (Screen, Option<YearMonth>) {
     if snapshot_mode() {
@@ -277,7 +308,7 @@ pub fn build(app: Application, config: &Config) {
     let sheet = Stylesheet::install(&css(dark, font, font_sidebar));
     let (screen, period) = restored();
     let (width, height) = start_size();
-    let window = app.window("DRACMA", width, height);
+    let window = app.window(&window_title(), width, height);
     let (sender, receiver) = mpsc::channel();
 
     let sidebar = Widget::vbox(2)
@@ -667,6 +698,8 @@ impl Shell {
         let generation = self.generation.get() + 1;
         self.generation.set(generation);
         self.body.clear();
+        // Sair do lançamento por outro caminho (F5, menu) esquece a janela de onde ele veio.
+        self.reports.borrow_mut().return_drill = None;
         match self.screen.get() {
             Screen::Accounts => self.load_accounts(),
             Screen::Statement => self.load_statement(),
@@ -812,6 +845,7 @@ impl Shell {
         let version = self.dialog.version.get() + 1;
         self.dialog.version.set(version);
         self.dialog.card.clear();
+        self.reports.borrow_mut().drill = None;
         self.dialog.card.append(content);
         self.dialog.escapes.set(false);
         self.dialog.open.set(true);
@@ -840,6 +874,7 @@ impl Shell {
         self.dialog.open.set(false);
         self.dialog.layer.set_visible(false);
         self.dialog.card.clear();
+        self.reports.borrow_mut().drill = None;
     }
 
     /// Um aviso flutuante: cartão com a cor do nível na borda esquerda, texto, botão de fechar e uma linha embaixo que cresce
@@ -983,6 +1018,19 @@ fn snapshot_if_asked(window: gtk::Window) {
         );
         std::process::exit(i32::from(!saved));
     });
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::worktree_of;
+    use std::path::Path;
+
+    #[test]
+    fn names_the_worktree_of_the_executable() {
+        let exe = Path::new("/r/.excluded/worktree/drc-37/target/debug/dracma-desktop");
+        assert_eq!(worktree_of(exe).as_deref(), Some("drc-37"));
+        assert_eq!(worktree_of(Path::new("/r/target/debug/dracma-desktop")), None);
+    }
 }
 
 #[cfg(test)]

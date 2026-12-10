@@ -27,7 +27,7 @@ fn main() {
     logger::log_panics();
     font::load();
     let config = config::Config::load();
-    let status = gtk::run("br.comunidade.dracma.desktop", move |app| {
+    let status = gtk::run(&shell::application_id(), move |app| {
         shell::build(app, &config)
     });
     std::process::exit(status);
