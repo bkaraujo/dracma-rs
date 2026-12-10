@@ -1,0 +1,20 @@
+[105,153] Olá Fulano!
+[105,334] Este é o extrato da sua conta corrente BTG Pactual
+[25,137] Extrato de conta corrente	[474,555] 25/11/2026 07h49
+[43,67] Conta:	[142,176] 123456-7
+[43,82] Período do	[142,231] 01/01/2026 a 31/03/2026
+[25,88] Lançamentos:	[395,442] Saldo final	[509,555] R$ 1.106,80
+[47,88] Data e hora	[123,157] Categoria	[216,254] Transação	[377,413] Descrição	[513,532] Valor
+[30,94] 02/01/2026 11h54	[110,142] Compras	[175,216] Pix enviado	[300,328] Livraria Alfa	[520,555] -R$ 10,00
+[30,94] 02/01/2026 23h59	[300,344] Saldo Diário	[523,555] R$ 90,00
+[175,285] Pagamento de fatura do cartão
+[30,94] 12/01/2026 11h20	[110,135] Contas	[300,406] Fatura do cartão BTG Pactual	[509,555] -R$ 1.234,56
+[30,94] 12/01/2026 23h59	[300,344] Saldo Diário	[509,555] -R$ 1.144,56
+[110,142] Crédito e
+[30,94] 02/02/2026 08h37	[175,253] Juros - limite da conta	[300,345] BTG Pactual	[520,555] -R$ 22,68
+[110,162] Financiamento
+[300,489] Secr. Da Receita Federal -  Lote 2026/02
+[30,94] 30/03/2026 00h48	[110,159] Transferência	[175,219] Pix recebido	[511,555] R$ 2.273,90
+[30,94] 30/03/2026 23h59	[300,344] Saldo Diário	[509,555] R$ 1.106,73
+[30,94] 31/03/2026 10h00	[110,159] Transferência	[175,219] Pix recebido	[300,402] Sem Valor
+[300,526] Ouvidoria: 0800-000-0000

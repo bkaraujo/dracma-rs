@@ -3,11 +3,12 @@
 
 use crate::api::entry::projects::{Entries, NoProjects};
 use crate::api::{
-    AccountApi, BudgetApi, EntryApi, InstallmentsApi, LayoutApi, ProjectApi, SameOrigin,
-    SettingsApi, StatementApi,
+    AccountApi, BudgetApi, EntryApi, EntryImportConfirmation, ImportApi, InstallmentsApi,
+    LayoutApi, ProjectApi, RuleApi, SameOrigin, SettingsApi, StatementApi,
 };
 use crate::config::Database;
 use br_commons::persistence::sql::DataSource;
+use br_commons::protocol::http::Limits;
 use br_commons::web::filter::RequestLoggingFilter;
 use br_commons::web::{WebResource, WebServer};
 use dracma_accounting::app::{
@@ -24,6 +25,11 @@ use dracma_accounting::infra::{
 use dracma_budget::app::{BudgetAccountRebased, BudgetUseCase};
 use dracma_budget::domain::BudgetRepository;
 use dracma_budget::infra::{SqlBudgetRepository, SqlRealizedRepository};
+use dracma_ingest::app::{CategoryRuleUseCase, ImportUseCase};
+use dracma_ingest::infra::{
+    FileDocumentReader, MemoryImportBatchRepository, SqlCategoryRuleRepository,
+    SqlImportLedgerRepository,
+};
 use dracma_project::app::{ProjectGroupUseCase, ProjectReportUseCase, ProjectUseCase};
 use dracma_project::infra::{
     SqlProjectGroupRepository, SqlProjectItemRepository, SqlProjectRepository,
@@ -64,6 +70,12 @@ pub struct Dracma {
     pub entries: Entries,
     /// O extrato das contas.
     pub statements: StatementUseCase,
+    /// As regras de categoria da importação.
+    pub rules: CategoryRuleUseCase,
+    /// A importação de extratos.
+    pub imports: ImportUseCase,
+    /// A confirmação de um lote, sobre os lançamentos.
+    pub import_confirmation: EntryImportConfirmation,
 }
 
 impl Dracma {
@@ -131,6 +143,18 @@ impl Dracma {
         );
         let statements =
             StatementUseCase::new(Arc::clone(&account_repository), Arc::clone(&entries));
+        let (rules, imports) = Self::ingest(
+            &database,
+            &account_repository,
+            &ledger_repository,
+            &transactions,
+        );
+        let import_confirmation = EntryImportConfirmation::new(
+            imports.clone(),
+            linked.clone(),
+            rules.clone(),
+            Arc::clone(&transactions),
+        );
         // o orçamento segue a exclusão de contas
         let accounts = AccountUseCase::new(
             account_repository,
@@ -156,7 +180,41 @@ impl Dracma {
             project_reports,
             entries: linked,
             statements,
+            rules,
+            imports,
+            import_confirmation,
         })
+    }
+
+    /// O contexto da importação: as regras e a leitura dos lotes, que ficam em memória.
+    fn ingest(
+        database: &DataSource,
+        accounts: &Arc<dyn AccountRepository>,
+        ledger: &Arc<dyn LedgerRepository>,
+        transactions: &Arc<dyn Transactions>,
+    ) -> (CategoryRuleUseCase, ImportUseCase) {
+        let rules = Arc::new(SqlCategoryRuleRepository::new(
+            database.clone(),
+            Arc::clone(accounts),
+        ));
+        (
+            CategoryRuleUseCase::new(
+                rules.clone(),
+                Arc::clone(accounts),
+                Arc::clone(transactions),
+            ),
+            ImportUseCase::new(
+                Arc::new(FileDocumentReader),
+                Arc::new(MemoryImportBatchRepository::default()),
+                rules,
+                Arc::clone(accounts),
+                Arc::new(SqlImportLedgerRepository::new(
+                    database.clone(),
+                    Arc::clone(accounts),
+                )),
+                Arc::clone(ledger),
+            ),
+        )
     }
 
     /// O contexto dos projetos: as contas de despesa vêm do plano.
@@ -218,6 +276,14 @@ impl Dracma {
                 self.ledger.clone(),
                 std::sync::Arc::clone(&self.entries.projects),
             )),
+            Box::new(RuleApi::new(self.rules.clone(), self.accounts.clone())),
+            Box::new(ImportApi::new(
+                self.imports.clone(),
+                self.rules.clone(),
+                self.accounts.clone(),
+                self.projects.clone(),
+                Arc::new(self.import_confirmation.clone()),
+            )),
         ]
     }
 
@@ -228,10 +294,30 @@ impl Dracma {
             .address(IpAddr::V4(Ipv4Addr::LOCALHOST))
             .filter(RequestLoggingFilter::default())
             .filter(SameOrigin)
+            .multipart(upload_limits())
             .build();
         let resources = self.resources();
         let borrowed: Vec<&dyn WebResource> = resources.iter().map(AsRef::as_ref).collect();
         server.register(&borrowed);
         server
+    }
+}
+
+/// O tamanho que um arquivo enviado pode ter.
+pub const UPLOAD_MAX: u64 = 16 * 1024 * 1024;
+
+/// Os limites do multipart: os arquivos enviados vão para uma pasta temporária e saem no fim da requisição.
+pub fn upload_limits() -> Limits {
+    let upload_dir = std::env::temp_dir().join("dracma-upload");
+    if let Err(cause) = std::fs::create_dir_all(&upload_dir) {
+        br_commons::warn!(
+            "Could not create the upload folder {}: {cause}",
+            upload_dir.display()
+        );
+    }
+    Limits {
+        upload_dir,
+        max_file_size: UPLOAD_MAX,
+        max_request_size: UPLOAD_MAX + 1024 * 1024,
     }
 }

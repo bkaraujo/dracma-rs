@@ -1,0 +1,20 @@
+[388,555] EXTRATO DE CONTA
+[40,208] Agência: 0001  |  Conta: 01.234567.8
+[40,206] Período: 27/10/2026  a  25/11/2026
+[48,95] Saldo inicial	[177,212] Entradas	[306,332] Saídas	[434,475] Saldo final
+[48,94] R$ 500,00	[177,237] R$ 370,01	[306,366] R$ 384,34	[434,480] R$ 485,67
+[40,188] DETALHE DOS MOVIMENTOS
+[40,59] Data	[112,153] Descrição	[430,451] Valor	[512,534] Saldo
+[44,183] Segunda, 23 de novembro de 2026
+[40,86] 23/11/2026	[112,238] Remuneracao aplicacao automatica	[426,454] R$ 0,01	[504,542] R$ 485,67
+[112,153] Pix enviado
+[40,86] 23/11/2026	[420,460] -R$ 250,00	[504,542] R$ 485,66
+[112,173] Fulano De Tal
+[112,157] Pix recebido
+[40,86] 16/11/2026	[421,459] R$ 370,00	[500,546] R$ 735,66
+[112,185] Beltrano Silva
+[112,244] Pagamento de boleto outros bancos
+[40,86] 12/11/2026	[420,460] -R$ 134,34	[504,542] R$ 365,66
+[112,140] Loja Exemplo
+[40,86] 11/11/2026	[112,200] Sem valor
+[542,554] 1/3
