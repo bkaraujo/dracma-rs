@@ -1,8 +1,9 @@
 //! Os tipos de `account_type`, cada um com a natureza de `account_nature`, lidos uma vez ao criar o repositório: só uma
 //! migração os muda, e toda leitura de conta pede o seu tipo.
 
+use super::{flag, number};
 use crate::domain::{AccountNature, AccountType, AccountTypeRepository, AccountingResult};
-use br_commons::persistence::sql::{DataSource, Row, SqlError, SqlResult, Value};
+use br_commons::persistence::sql::{DataSource, Row, SqlResult};
 
 /// Os tipos de conta, lidos do PostgreSQL.
 #[derive(Debug, Clone)]
@@ -58,26 +59,6 @@ fn map(row: &Row) -> SqlResult<AccountType> {
         evolution: flag(row, "flg_evolution")?,
         revenue: flag(row, "flg_revenue")?,
     })
-}
-
-/// Uma coluna `numeric` inteira (o driver a entrega em dígitos).
-fn number(row: &Row, column: &str) -> SqlResult<i32> {
-    match row.value(column)? {
-        Value::Int(number) => {
-            i32::try_from(*number).map_err(|_| SqlError::new(format!("{column} out of range")))
-        }
-        Value::Numeric(digits) => digits
-            .parse()
-            .map_err(|_| SqlError::new(format!("{column} is not an integer: {digits}"))),
-        other => Err(SqlError::new(format!(
-            "{column} is not a number: {other:?}"
-        ))),
-    }
-}
-
-/// Uma coluna `numeric(1)` 0/1.
-fn flag(row: &Row, column: &str) -> SqlResult<bool> {
-    Ok(number(row, column)? != 0)
 }
 
 #[cfg(test)]

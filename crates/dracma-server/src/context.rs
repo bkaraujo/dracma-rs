@@ -1,15 +1,21 @@
 //! A montagem da aplicação: o banco aberto e verificado, os repositórios e casos de uso de cada contexto, e o servidor
 //! web com as rotas da API.
 
-use crate::api::{LayoutApi, SameOrigin, SettingsApi};
+use crate::api::{AccountApi, LayoutApi, SameOrigin, SettingsApi};
 use crate::config::Database;
 use br_commons::persistence::sql::DataSource;
 use br_commons::web::filter::RequestLoggingFilter;
 use br_commons::web::{WebResource, WebServer};
-use dracma_accounting::app::{LedgerUseCase, SettingsUseCase, Transactions};
-use dracma_accounting::domain::AccountTypeRepository;
+use dracma_accounting::app::{
+    AccountUseCase, LedgerAccountRules, LedgerUseCase, SettingsUseCase, Transactions,
+};
+use dracma_accounting::domain::{
+    AccountRepository, AccountTypeRepository, LedgerRepository, NobodyListens,
+    TransactionRepository,
+};
 use dracma_accounting::infra::{
-    SqlAccountTypeRepository, SqlLedgerRepository, SqlSettingsRepository, SqlTransactions,
+    SqlAccountRepository, SqlAccountTypeRepository, SqlLedgerRepository, SqlSettingsRepository,
+    SqlTransactionRepository, SqlTransactions,
 };
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
@@ -28,10 +34,12 @@ pub struct Dracma {
         reason = "lido pelos casos de uso de contas (DRC-22) em diante"
     )]
     pub account_types: Arc<dyn AccountTypeRepository>,
-    /// O fechamento do livro.
+    /// O fechamento do livro e a inativação das contas.
     pub ledger: LedgerUseCase,
     /// As configurações da interface.
     pub settings: SettingsUseCase,
+    /// O plano de contas; o seu repositório ([`AccountUseCase::repository`]) serve aos outros contextos.
+    pub accounts: AccountUseCase,
 }
 
 impl Dracma {
@@ -55,11 +63,31 @@ impl Dracma {
     /// Falha ao ler os tipos de conta.
     pub fn over(database: DataSource) -> Result<Self, String> {
         let transactions: Arc<dyn Transactions> = Arc::new(SqlTransactions::new(database.clone()));
-        let account_types =
-            SqlAccountTypeRepository::load(&database).map_err(|error| error.render_default())?;
+        let account_types: Arc<dyn AccountTypeRepository> = Arc::new(
+            SqlAccountTypeRepository::load(&database).map_err(|error| error.render_default())?,
+        );
+        let ledger_repository: Arc<dyn LedgerRepository> =
+            Arc::new(SqlLedgerRepository::new(database.clone()));
+        let account_repository: Arc<dyn AccountRepository> = Arc::new(SqlAccountRepository::new(
+            database.clone(),
+            Arc::clone(&account_types),
+        ));
+        let entries: Arc<dyn TransactionRepository> =
+            Arc::new(SqlTransactionRepository::new(database.clone()));
         let ledger = LedgerUseCase::new(
-            Arc::new(SqlLedgerRepository::new(database.clone())),
+            Arc::clone(&ledger_repository),
+            Arc::clone(&account_repository),
+            Arc::clone(&entries),
             Arc::clone(&transactions),
+        );
+        // o orçamento (DRC-25) passa a escutar a exclusão de contas no lugar de NobodyListens
+        let accounts = AccountUseCase::new(
+            account_repository,
+            Arc::clone(&account_types),
+            Arc::clone(&entries),
+            Arc::new(NobodyListens),
+            Arc::clone(&transactions),
+            Arc::new(LedgerAccountRules::new(ledger_repository, entries)),
         );
         let settings = SettingsUseCase::new(
             Arc::new(SqlSettingsRepository::new(database.clone())),
@@ -67,9 +95,10 @@ impl Dracma {
         );
         Ok(Self {
             transactions,
-            account_types: Arc::new(account_types),
+            account_types,
             ledger,
             settings,
+            accounts,
         })
     }
 
@@ -78,6 +107,7 @@ impl Dracma {
         vec![
             Box::new(LayoutApi::new(self.ledger.clone())),
             Box::new(SettingsApi::new(self.settings.clone())),
+            Box::new(AccountApi::new(self.accounts.clone(), self.ledger.clone())),
         ]
     }
 

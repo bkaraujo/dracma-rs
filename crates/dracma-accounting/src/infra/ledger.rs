@@ -2,10 +2,10 @@
 //! o livro está aberto. Fechar e reabrir regravam essa coluna no lugar, na transação de quem chama: a linha fica, pois
 //! contas, projetos e orçamentos a referenciam. Um upsert, para que um banco sem a linha ainda feche, nunca em silêncio.
 
+use super::now_utc;
 use crate::domain::{AccountingResult, LEDGER_ID, LedgerRepository};
-use br_commons::chrono::{Date, DateTime, YearMonth};
+use br_commons::chrono::{Date, YearMonth};
 use br_commons::persistence::sql::{DataSource, Value};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// O livro no PostgreSQL.
 #[derive(Clone)]
@@ -55,23 +55,14 @@ impl LedgerRepository for SqlLedgerRepository {
     }
 }
 
-/// O instante atual em UTC, como o Java grava `tms_*` (`LocalDateTime.now(ZoneOffset.UTC)`).
-fn now_utc() -> DateTime {
-    let since = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    DateTime::from_epoch_seconds(
-        i64::try_from(since.as_secs()).unwrap_or(i64::MAX),
-        since.subsec_nanos(),
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::app::LedgerUseCase;
-    use crate::infra::SqlTransactions;
     use crate::infra::testing::database_or_skip;
+    use crate::infra::{
+        SqlAccountRepository, SqlAccountTypeRepository, SqlTransactionRepository, SqlTransactions,
+    };
     use std::sync::Arc;
 
     /// Quantos livros há e o último dia fechado.
@@ -124,8 +115,11 @@ mod tests {
     #[test]
     fn the_use_case_closes_in_a_transaction_and_reads_back() {
         let database = database_or_skip!();
+        let types = Arc::new(SqlAccountTypeRepository::load(&database).unwrap());
         let ledger = LedgerUseCase::new(
             Arc::new(SqlLedgerRepository::new(database.clone())),
+            Arc::new(SqlAccountRepository::new(database.clone(), types)),
+            Arc::new(SqlTransactionRepository::new(database.clone())),
             Arc::new(SqlTransactions::new(database.clone())),
         );
         ledger.close(YearMonth::new(2026, 10)).unwrap();
