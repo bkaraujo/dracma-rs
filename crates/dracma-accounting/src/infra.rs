@@ -3,6 +3,7 @@
 mod account;
 mod account_type;
 mod ledger;
+mod report;
 mod settings;
 mod transaction;
 mod transactions;
@@ -10,6 +11,7 @@ mod transactions;
 pub use account::SqlAccountRepository;
 pub use account_type::SqlAccountTypeRepository;
 pub use ledger::SqlLedgerRepository;
+pub use report::SqlReportRepository;
 pub use settings::SqlSettingsRepository;
 pub use transaction::SqlTransactionRepository;
 pub use transactions::SqlTransactions;

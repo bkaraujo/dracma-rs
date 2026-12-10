@@ -4,6 +4,7 @@ mod account;
 mod account_type;
 pub mod installments;
 mod ledger;
+mod report;
 mod settings;
 mod statement;
 #[cfg(test)]
@@ -13,6 +14,10 @@ mod transaction;
 pub use account::{Account, AccountRebased, AccountRepository, NobodyListens, depth_first};
 pub use account_type::{AccountNature, AccountType, AccountTypeRepository};
 pub use ledger::{LEDGER_ID, LedgerRepository};
+pub use report::{
+    EvolutionEntry, EvolutionReport, EvolutionRow, MonthlyFlow, MonthlyNet, NetWorthLine,
+    NetWorthMonth, NetWorthReport, NetWorthRow, ReportRepository,
+};
 pub use settings::{Setting, SettingsRepository};
 pub use statement::{Opening, Statement};
 pub use statement::{effect as statement_effect, value as statement_value};

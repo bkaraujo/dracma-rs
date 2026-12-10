@@ -4,7 +4,7 @@
 use crate::api::entry::projects::{Entries, ProjectEntries};
 use crate::api::{
     AccountApi, BudgetApi, EntryApi, EntryImportConfirmation, ImportApi, InstallmentsApi,
-    LayoutApi, ProjectApi, RuleApi, SameOrigin, SettingsApi, StatementApi,
+    LayoutApi, ProjectApi, ReportApi, RuleApi, SameOrigin, SettingsApi, StatementApi,
 };
 use crate::config::Database;
 use br_commons::persistence::sql::DataSource;
@@ -12,15 +12,15 @@ use br_commons::protocol::http::Limits;
 use br_commons::web::filter::RequestLoggingFilter;
 use br_commons::web::{WebResource, WebServer};
 use dracma_accounting::app::{
-    AccountUseCase, LedgerAccountRules, LedgerTransactionRules, LedgerUseCase, SettingsUseCase,
-    StatementUseCase, TransactionUseCase, Transactions,
+    AccountUseCase, LedgerAccountRules, LedgerTransactionRules, LedgerUseCase, NetWorthUseCase,
+    ReportUseCase, SettingsUseCase, StatementUseCase, TransactionUseCase, Transactions,
 };
 use dracma_accounting::domain::{
     AccountRepository, AccountTypeRepository, LedgerRepository, TransactionRepository,
 };
 use dracma_accounting::infra::{
-    SqlAccountRepository, SqlAccountTypeRepository, SqlLedgerRepository, SqlSettingsRepository,
-    SqlTransactionRepository, SqlTransactions,
+    SqlAccountRepository, SqlAccountTypeRepository, SqlLedgerRepository, SqlReportRepository,
+    SqlSettingsRepository, SqlTransactionRepository, SqlTransactions,
 };
 use dracma_budget::app::{BudgetAccountRebased, BudgetUseCase};
 use dracma_budget::domain::BudgetRepository;
@@ -70,6 +70,10 @@ pub struct Dracma {
     pub entries: Entries,
     /// O extrato das contas.
     pub statements: StatementUseCase,
+    /// O relatório de evolução de receitas e despesas.
+    pub reports: ReportUseCase,
+    /// O relatório de patrimônio.
+    pub net_worths: NetWorthUseCase,
     /// As regras de categoria da importação.
     pub rules: CategoryRuleUseCase,
     /// A importação de extratos.
@@ -147,6 +151,17 @@ impl Dracma {
         );
         let statements =
             StatementUseCase::new(Arc::clone(&account_repository), Arc::clone(&entries));
+        let report_sums = Arc::new(SqlReportRepository::new(database.clone()));
+        let reports = ReportUseCase::new(
+            Arc::clone(&account_repository),
+            report_sums.clone(),
+            Arc::clone(&entries),
+        );
+        let net_worths = NetWorthUseCase::new(
+            Arc::clone(&account_repository),
+            report_sums,
+            Arc::clone(&entries),
+        );
         let (rules, imports) = Self::ingest(
             &database,
             &account_repository,
@@ -184,6 +199,8 @@ impl Dracma {
             project_reports,
             entries: linked,
             statements,
+            reports,
+            net_worths,
             rules,
             imports,
             import_confirmation,
@@ -281,6 +298,13 @@ impl Dracma {
                 self.statements.clone(),
                 self.ledger.clone(),
                 std::sync::Arc::clone(&self.entries.projects),
+            )),
+            Box::new(ReportApi::new(
+                self.accounts.clone(),
+                self.reports.clone(),
+                self.net_worths.clone(),
+                self.ledger.clone(),
+                Arc::clone(&self.entries.projects),
             )),
             Box::new(RuleApi::new(self.rules.clone(), self.accounts.clone())),
             Box::new(ImportApi::new(

@@ -2,6 +2,7 @@
 
 mod account;
 mod ledger;
+mod report;
 mod settings;
 mod statement;
 mod transaction;
@@ -14,6 +15,7 @@ pub use account::{
     REBASE_REQUIRED_KEY, REBASE_WITHIN_KEY, ROOT_NOT_DELETABLE_KEY, stored,
 };
 pub use ledger::{LedgerUseCase, ROOT_NOT_INACTIVABLE_KEY};
+pub use report::{NetWorthUseCase, ReportUseCase, SPAN_KEY as REPORT_SPAN_KEY};
 pub use settings::{MAX_SECONDS, MIN_SECONDS, SettingsUseCase};
 pub use statement::{NOT_ALLOWED_KEY as STATEMENT_NOT_ALLOWED_KEY, StatementUseCase};
 pub use transaction::{

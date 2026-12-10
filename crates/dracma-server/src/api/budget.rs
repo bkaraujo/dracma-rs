@@ -142,7 +142,7 @@ pub(crate) fn plain(amount: MonetaryAmount) -> String {
 }
 
 /// O mês curto sem ponto e o ano em dois dígitos (`jan/27`), o `MMM/yy` do Java.
-fn abbreviated(year: i32, month: u8) -> String {
+pub(crate) fn abbreviated(year: i32, month: u8) -> String {
     let short = br_commons::chrono::YearMonth::new(year, month)
         .map(|month| Formats::new(Locale::current()).month_short(month))
         .unwrap_or_default();
