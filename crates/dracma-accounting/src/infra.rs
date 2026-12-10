@@ -2,10 +2,12 @@
 
 mod account_type;
 mod ledger;
+mod settings;
 mod transactions;
 
 pub use account_type::SqlAccountTypeRepository;
 pub use ledger::SqlLedgerRepository;
+pub use settings::SqlSettingsRepository;
 pub use transactions::SqlTransactions;
 
 use br_commons::business::BusinessError;

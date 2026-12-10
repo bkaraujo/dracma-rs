@@ -1,14 +1,16 @@
 //! A montagem da aplicação: o banco aberto e verificado, os repositórios e casos de uso de cada contexto, e o servidor
 //! web com as rotas da API.
 
-use crate::api::{LayoutApi, SameOrigin};
+use crate::api::{LayoutApi, SameOrigin, SettingsApi};
 use crate::config::Database;
 use br_commons::persistence::sql::DataSource;
 use br_commons::web::filter::RequestLoggingFilter;
 use br_commons::web::{WebResource, WebServer};
-use dracma_accounting::app::{LedgerUseCase, Transactions};
+use dracma_accounting::app::{LedgerUseCase, SettingsUseCase, Transactions};
 use dracma_accounting::domain::AccountTypeRepository;
-use dracma_accounting::infra::{SqlAccountTypeRepository, SqlLedgerRepository, SqlTransactions};
+use dracma_accounting::infra::{
+    SqlAccountTypeRepository, SqlLedgerRepository, SqlSettingsRepository, SqlTransactions,
+};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
@@ -28,6 +30,8 @@ pub struct Dracma {
     pub account_types: Arc<dyn AccountTypeRepository>,
     /// O fechamento do livro.
     pub ledger: LedgerUseCase,
+    /// As configurações da interface.
+    pub settings: SettingsUseCase,
 }
 
 impl Dracma {
@@ -57,16 +61,24 @@ impl Dracma {
             Arc::new(SqlLedgerRepository::new(database.clone())),
             Arc::clone(&transactions),
         );
+        let settings = SettingsUseCase::new(
+            Arc::new(SqlSettingsRepository::new(database.clone())),
+            Arc::clone(&transactions),
+        );
         Ok(Self {
             transactions,
             account_types: Arc::new(account_types),
             ledger,
+            settings,
         })
     }
 
     /// Os recursos web, na ordem de registro.
     pub fn resources(&self) -> Vec<Box<dyn WebResource>> {
-        vec![Box::new(LayoutApi::new(self.ledger.clone()))]
+        vec![
+            Box::new(LayoutApi::new(self.ledger.clone())),
+            Box::new(SettingsApi::new(self.settings.clone())),
+        ]
     }
 
     /// O servidor na `port`, só do loopback e guardado por [`SameOrigin`] (o site não tem login), com as rotas

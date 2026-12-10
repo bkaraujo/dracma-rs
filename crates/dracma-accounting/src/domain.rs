@@ -2,9 +2,11 @@
 
 mod account_type;
 mod ledger;
+mod settings;
 
 pub use account_type::{AccountNature, AccountType, AccountTypeRepository};
 pub use ledger::{LEDGER_ID, LedgerRepository};
+pub use settings::{Setting, SettingsRepository};
 
 use br_commons::business::BusinessError;
 

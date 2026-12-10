@@ -3,9 +3,11 @@
 
 mod layout;
 mod same_origin;
+mod settings;
 
 pub use layout::LayoutApi;
 pub use same_origin::SameOrigin;
+pub use settings::SettingsApi;
 
 use br_commons::business::BusinessError;
 use br_commons::chrono::YearMonth;
