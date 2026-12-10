@@ -5,12 +5,12 @@
 //! editar, excluir); janelas que não fecham por clique fora; erros ao lado do campo sem perder o digitado; exclusão que diz o
 //! impacto e pede a conta de destino dos lançamentos; aviso após cada gravação e a linha gravada em destaque por um instante.
 
-use crate::api::{Account, ApiError, Deletion, Form, Freeze, Level, Opt, WriteError, Written};
+use crate::api::{Account, ApiError, Deletion, Form, Freeze, Level, WriteError, Written};
 use crate::prefs;
 use crate::shell::{Shell, action};
 use crate::tree;
-use crate::ui::{CHOOSE, ERROR_LINE, SLOT};
-use br_commons::font_awesome::solid;
+use crate::ui;
+use crate::ui::{ERROR_LINE, SLOT};
 use br_commons::gui::gtk::{self, Align, Widget};
 use br_commons::{debug, warn};
 use std::collections::{HashMap, HashSet};
@@ -53,33 +53,6 @@ fn save_open(open: &HashSet<String>) {
 /// Texto de um valor, ou vazio.
 pub(crate) fn value<'a>(values: &'a HashMap<String, String>, name: &str) -> &'a str {
     values.get(name).map_or("", String::as_str)
-}
-
-/// A posição de `wanted` em `options`, somada de 1 pelo "escolha" que vem antes; 0 se não houver.
-pub(crate) fn position_of(options: &[Opt], wanted: &str) -> usize {
-    options
-        .iter()
-        .position(|option| option.value == wanted)
-        .map_or(0, |position| position + 1)
-}
-
-/// A lista suspensa de `options`, com "Escolha…" na frente, na posição de `wanted`.
-pub(crate) fn dropdown_of(options: &[Opt], wanted: &str) -> Widget {
-    let mut items = vec![CHOOSE.to_owned()];
-    items.extend(options.iter().map(|option| option.label.clone()));
-    let dropdown = Widget::dropdown(&items).expand(true, false);
-    dropdown.set_selected(position_of(options, wanted));
-    dropdown
-}
-
-/// O valor escolhido na lista suspensa (vazio se for o "escolha").
-pub(crate) fn chosen(dropdown: Widget, options: &[Opt]) -> String {
-    dropdown
-        .selected()
-        .and_then(|position| position.checked_sub(1))
-        .and_then(|position| options.get(position))
-        .map(|option| option.value.clone())
-        .unwrap_or_default()
 }
 
 /// Um campo: rótulo, controle e o erro dele logo abaixo (com o lugar reservado, para a janela não mudar de tamanho).
@@ -272,7 +245,7 @@ impl Shell {
             if let Some(toggle) = row.toggle {
                 // Filtrando, as setas somem: a árvore mostra o que casa, não o que está aberto.
                 toggle.set_visible(!filtering);
-                tree::show_open(toggle, view.open.contains(&row.account.id));
+                ui::show_open(toggle, view.open.contains(&row.account.id));
             }
         }
         if let Some(empty) = view.empty {
@@ -310,15 +283,14 @@ impl Shell {
         let id = account.id.clone();
         let toggle = {
             let id = id.clone();
-            tree::expander(
-                &self.me,
+            ui::expander(
                 row,
                 row,
                 account.branch,
                 &account.label,
-                move |shell| {
+                ui::on_shell(&self.me, move |shell| {
                     shell.toggle_account(&id);
-                },
+                }),
             )
         };
         let click = id.clone();
@@ -361,28 +333,21 @@ impl Shell {
         if account.editable {
             actions.append(self.freeze_button(account));
             let (edit_id, edit_name) = (id.clone(), account.label.clone());
-            actions.append(
-                action(&self.me, solid::PENCIL.text(), move |shell| {
+            actions.append(ui::edit_button(
+                &format!("Editar {}", account.label),
+                ui::on_shell(&self.me, move |shell| {
                     shell.open_form(
                         format!("/contas/{edit_id}/editar"),
                         format!("/contas/{edit_id}/editar"),
                         format!("Editar {edit_name}"),
                     );
-                })
-                .class("dr-icon")
-                .class("dr-edit")
-                .tooltip(&format!("Editar {}", account.label)),
-            );
+                }),
+            ));
             let delete_id = id.clone();
-            actions.append(
-                action(&self.me, solid::TRASH_CAN.text(), move |shell| {
-                    shell.open_deletion(&delete_id)
-                })
-                .class("dr-icon")
-                .class("dr-danger-icon")
-                .class("dr-trash")
-                .tooltip(&format!("Excluir {}", account.name)),
-            );
+            actions.append(ui::trash_button(
+                &format!("Excluir {}", account.name),
+                ui::on_shell(&self.me, move |shell| shell.open_deletion(&delete_id)),
+            ));
         }
         if !account.editable {
             // Mantém as colunas alinhadas: um espaço no lugar de cada botão que a conta não tem.
@@ -508,8 +473,8 @@ impl Shell {
         let name = Widget::entry("").expand(true, false);
         name.set_entry_text(value(values, "name"));
         card.append(field("Nome", name, errors.get("name")));
-        let kind = dropdown_of(&form.types, value(values, "type"));
-        let parent = dropdown_of(&form.parents, value(values, "parent"));
+        let kind = ui::choose_dropdown(&form.types, value(values, "type"));
+        let parent = ui::choose_dropdown(&form.parents, value(values, "parent"));
         let pair = Widget::hbox(12);
         pair.append(field("Tipo", kind, errors.get("type")));
         pair.append(field("Conta pai", parent, errors.get("parent")));
@@ -522,8 +487,8 @@ impl Shell {
                 let Some(shell) = me.upgrade() else { return };
                 let values = HashMap::from([
                     ("name".to_owned(), name.entry_text()),
-                    ("type".to_owned(), chosen(kind, &form.types)),
-                    ("parent".to_owned(), chosen(parent, &form.parents)),
+                    ("type".to_owned(), ui::chosen(kind, &form.types)),
+                    ("parent".to_owned(), ui::chosen(parent, &form.parents)),
                 ]);
                 shell.save_account(heading.clone(), post_path.clone(), (*form).clone(), values);
             })
@@ -624,7 +589,7 @@ impl Shell {
                 ))
                 .wrap(),
             );
-            let dropdown = dropdown_of(&data.targets, rebase);
+            let dropdown = ui::choose_dropdown(&data.targets, rebase);
             card.append(field(
                 "Mover lançamentos para",
                 dropdown,
@@ -642,7 +607,7 @@ impl Shell {
             move || {
                 let Some(shell) = me.upgrade() else { return };
                 let choice = target
-                    .map(|dropdown| chosen(dropdown, &targets))
+                    .map(|dropdown| ui::chosen(dropdown, &targets))
                     .unwrap_or_default();
                 shell.delete_account(&id, data.clone(), choice);
             },

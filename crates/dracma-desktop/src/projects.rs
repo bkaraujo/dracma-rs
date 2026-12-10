@@ -4,11 +4,11 @@
 //! O servidor decide o projeto mostrado: pedir `/projetos` (ou o de um que saiu) devolve o primeiro, e o endereço devolvido
 //! substitui o pedido. Valores em dinheiro já vêm formatados (`1.234,56`).
 
-use crate::accounts::{buttons, chosen, dropdown_of, field, general_error, value};
+use crate::accounts::{buttons, field, general_error, value};
 use crate::api::{ApiError, Level, Opt, WriteError, text_of};
 use crate::shell::{Shell, action};
+use crate::ui;
 use crate::ui::SLOT;
-use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::serializer::Node;
 use br_commons::{debug, warn};
@@ -326,40 +326,6 @@ fn tone(sign: &str) -> &'static str {
     }
 }
 
-/// Uma lista suspensa sem o "escolha" (a primeira opção já é "Nenhum grupo").
-fn plain_dropdown(options: &[Opt], wanted: &str) -> Widget {
-    let labels: Vec<String> = options.iter().map(|option| option.label.clone()).collect();
-    let dropdown = Widget::dropdown(&labels).expand(true, false);
-    dropdown.set_selected(
-        options
-            .iter()
-            .position(|option| option.value == wanted)
-            .unwrap_or(0),
-    );
-    dropdown
-}
-
-fn icon_button(
-    shell: &Shell,
-    glyph: &str,
-    tip: &str,
-    kind: &str,
-    run: impl Fn(&Shell) + 'static,
-) -> Widget {
-    action(&shell.me, glyph, run)
-        .class("dr-icon")
-        .class(kind)
-        .tooltip(tip)
-}
-
-fn edit_button(shell: &Shell, tip: &str, run: impl Fn(&Shell) + 'static) -> Widget {
-    icon_button(shell, solid::PENCIL.text(), tip, "dr-edit", run)
-}
-
-fn trash_button(shell: &Shell, tip: &str, run: impl Fn(&Shell) + 'static) -> Widget {
-    icon_button(shell, solid::TRASH_CAN.text(), tip, "dr-trash", run).class("dr-danger-icon")
-}
-
 impl Shell {
     /// Entrada na tela e F5: lê o projeto que estava aberto (ou o primeiro).
     pub(crate) fn load_projects(&self) {
@@ -514,28 +480,34 @@ impl Shell {
         );
         let id = group.id.clone();
         let name = group.name.clone();
-        row.append(edit_button(self, &format!("Editar {name}"), {
-            let id = id.clone();
-            let name = name.clone();
-            move |shell| {
-                shell.open_project_form(
-                    Kind::Group,
-                    format!("/projetos/grupos/{id}/editar"),
-                    format!("/projetos/grupos/{id}/editar"),
-                    format!("Editar {name}"),
-                );
-            }
-        }));
-        row.append(trash_button(self, &format!("Excluir {name}"), {
-            let name = name.clone();
-            move |shell| {
-                shell.open_project_deletion(
-                    format!("/projetos/grupos/{id}/excluir"),
-                    "Excluir grupo".to_owned(),
-                    name.clone(),
-                );
-            }
-        }));
+        row.append(ui::edit_button(
+            &format!("Editar {name}"),
+            ui::on_shell(&self.me, {
+                let id = id.clone();
+                let name = name.clone();
+                move |shell| {
+                    shell.open_project_form(
+                        Kind::Group,
+                        format!("/projetos/grupos/{id}/editar"),
+                        format!("/projetos/grupos/{id}/editar"),
+                        format!("Editar {name}"),
+                    );
+                }
+            }),
+        ));
+        row.append(ui::trash_button(
+            &format!("Excluir {name}"),
+            ui::on_shell(&self.me, {
+                let name = name.clone();
+                move |shell| {
+                    shell.open_project_deletion(
+                        format!("/projetos/grupos/{id}/excluir"),
+                        "Excluir grupo".to_owned(),
+                        name.clone(),
+                    );
+                }
+            }),
+        ));
         row
     }
 
@@ -599,28 +571,34 @@ impl Shell {
         );
         let id = panel.id.clone();
         let name = panel.name.clone();
-        head.append(edit_button(self, &format!("Editar {name}"), {
-            let id = id.clone();
-            let name = name.clone();
-            move |shell| {
-                shell.open_project_form(
-                    Kind::Project,
-                    format!("/projetos/{id}/editar"),
-                    format!("/projetos/{id}/editar"),
-                    format!("Editar {name}"),
-                );
-            }
-        }));
-        head.append(trash_button(self, &format!("Excluir {name}"), {
-            let name = name.clone();
-            move |shell| {
-                shell.open_project_deletion(
-                    format!("/projetos/{id}/excluir"),
-                    "Excluir projeto".to_owned(),
-                    name.clone(),
-                );
-            }
-        }));
+        head.append(ui::edit_button(
+            &format!("Editar {name}"),
+            ui::on_shell(&self.me, {
+                let id = id.clone();
+                let name = name.clone();
+                move |shell| {
+                    shell.open_project_form(
+                        Kind::Project,
+                        format!("/projetos/{id}/editar"),
+                        format!("/projetos/{id}/editar"),
+                        format!("Editar {name}"),
+                    );
+                }
+            }),
+        ));
+        head.append(ui::trash_button(
+            &format!("Excluir {name}"),
+            ui::on_shell(&self.me, {
+                let name = name.clone();
+                move |shell| {
+                    shell.open_project_deletion(
+                        format!("/projetos/{id}/excluir"),
+                        "Excluir projeto".to_owned(),
+                        name.clone(),
+                    );
+                }
+            }),
+        ));
         column.append(head);
 
         let inner = Widget::vbox(12);
@@ -732,27 +710,33 @@ impl Shell {
             let actions = Widget::hbox(2).min_width(crate::shell::scale(SLOT * 2 + 4));
             let (project, id) = (panel.id.clone(), item.id.clone());
             let name = item.description.clone();
-            actions.append(edit_button(self, &format!("Editar {name}"), {
-                let (project, id, name) = (project.clone(), id.clone(), name.clone());
-                move |shell| {
-                    shell.open_project_form(
-                        Kind::Item,
-                        format!("/projetos/{project}/itens/{id}/editar"),
-                        format!("/projetos/{project}/itens/{id}/editar"),
-                        format!("Editar {name}"),
-                    );
-                }
-            }));
-            actions.append(trash_button(self, &format!("Excluir {name}"), {
-                let name = name.clone();
-                move |shell| {
-                    shell.open_project_deletion(
-                        format!("/projetos/{project}/itens/{id}/excluir"),
-                        "Excluir item".to_owned(),
-                        name.clone(),
-                    );
-                }
-            }));
+            actions.append(ui::edit_button(
+                &format!("Editar {name}"),
+                ui::on_shell(&self.me, {
+                    let (project, id, name) = (project.clone(), id.clone(), name.clone());
+                    move |shell| {
+                        shell.open_project_form(
+                            Kind::Item,
+                            format!("/projetos/{project}/itens/{id}/editar"),
+                            format!("/projetos/{project}/itens/{id}/editar"),
+                            format!("Editar {name}"),
+                        );
+                    }
+                }),
+            ));
+            actions.append(ui::trash_button(
+                &format!("Excluir {name}"),
+                ui::on_shell(&self.me, {
+                    let name = name.clone();
+                    move |shell| {
+                        shell.open_project_deletion(
+                            format!("/projetos/{project}/itens/{id}/excluir"),
+                            "Excluir item".to_owned(),
+                            name.clone(),
+                        );
+                    }
+                }),
+            ));
             line.append(actions);
             card.append(line);
         }
@@ -831,12 +815,12 @@ impl Shell {
 
         let pick = match kind {
             Kind::Project => {
-                let dropdown = plain_dropdown(&form.options, value(values, "group"));
+                let dropdown = ui::dropdown(&form.options, value(values, "group"));
                 card.append(field("Grupo", dropdown, errors.get("group")));
                 Some(dropdown)
             }
             Kind::Item => {
-                let dropdown = dropdown_of(&form.options, value(values, "account"));
+                let dropdown = ui::choose_dropdown(&form.options, value(values, "account"));
                 card.append(field("Categoria", dropdown, errors.get("account")));
                 Some(dropdown)
             }
@@ -863,7 +847,7 @@ impl Shell {
                             .unwrap_or_default(),
                     )),
                     (Kind::Item, Some(dropdown)) => {
-                        fields.push(("account".to_owned(), chosen(dropdown, &form.options)));
+                        fields.push(("account".to_owned(), ui::chosen(dropdown, &form.options)));
                     }
                     _ => {}
                 }

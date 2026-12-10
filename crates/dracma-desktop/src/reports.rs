@@ -8,8 +8,8 @@ use crate::prefs;
 use crate::screen::Screen;
 use crate::shell::{Shell, action, scale};
 use crate::tree;
+use crate::ui;
 use crate::ui::{R_AVERAGE, R_LABEL, R_MONTH, R_TOTAL};
-use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::warn;
 use std::collections::HashSet;
@@ -430,15 +430,14 @@ impl Shell {
         let name = Widget::hbox(0).min_width(scale(R_LABEL));
         name.append(Widget::label("").min_width(i32::try_from(data.depth * 18).unwrap_or(0)));
         let id = data.id.clone();
-        let toggle = tree::expander(
-            &self.me,
+        let toggle = ui::expander(
             row,
             name,
             data.branch,
             &data.label,
-            move |shell| {
+            ui::on_shell(&self.me, move |shell| {
                 shell.toggle_report_row(&id);
-            },
+            }),
         );
         name.append(Widget::label(&data.label).left().expand(true, false));
         row.append(name);
@@ -461,7 +460,7 @@ impl Shell {
         for (row, visible) in view.rows.iter().zip(&shown) {
             row.row.set_visible(*visible);
             if let Some(toggle) = row.toggle {
-                tree::show_open(toggle, view.open.contains(&row.account.id));
+                ui::show_open(toggle, view.open.contains(&row.account.id));
             }
         }
     }
@@ -565,13 +564,10 @@ impl Shell {
                     let _ = row.class("dr-clickable");
                     let id = item.id.clone();
                     row.append(
-                        action(&self.me, solid::TRASH_CAN.text(), move |shell| {
-                            shell.open_entry_deletion(&id)
-                        })
-                        .class("dr-icon")
-                        .class("dr-danger-icon")
-                        .class("dr-trash")
-                        .tooltip(&format!("Excluir lançamento \"{}\"", item.description))
+                        ui::trash_button(
+                            &format!("Excluir lançamento \"{}\"", item.description),
+                            ui::on_shell(&self.me, move |shell| shell.open_entry_deletion(&id)),
+                        )
                         .valign(Align::Center),
                     );
                     table.append(row);

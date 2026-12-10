@@ -11,6 +11,7 @@ use crate::prefs;
 use crate::screen::Screen;
 use crate::shell::{Shell, action, scale};
 use crate::tree;
+use crate::ui;
 use crate::ui::{B_MONTH, R_LABEL};
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::locale::Locale;
@@ -485,15 +486,14 @@ impl Shell {
             .expand(true, false);
         name.append(Widget::label("").min_width(i32::try_from(data.depth * 18).unwrap_or(0)));
         let id = data.id.clone();
-        let toggle = tree::expander(
-            &self.me,
+        let toggle = ui::expander(
             row,
             name,
             data.branch,
             &data.label,
-            move |shell| {
+            ui::on_shell(&self.me, move |shell| {
                 shell.toggle_budget_row(&id);
-            },
+            }),
         );
         let label = Widget::label(&data.label).left().expand(true, false);
         name.append(if data.branch {
@@ -553,7 +553,7 @@ impl Shell {
         for ((row, data), visible) in view.rows.iter().zip(&page.rows).zip(&shown) {
             row.row.set_visible(*visible);
             if let Some(toggle) = row.toggle {
-                tree::show_open(toggle, open.contains(&data.id));
+                ui::show_open(toggle, open.contains(&data.id));
             }
         }
     }

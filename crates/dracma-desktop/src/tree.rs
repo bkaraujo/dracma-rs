@@ -1,53 +1,8 @@
 //! A árvore do plano de contas: quais linhas aparecem, dados os grupos abertos e o filtro (regras do `tree.js` da web).
 
 use crate::api::Account;
-use crate::shell::{Shell, action};
-use br_commons::gui::gtk::Widget;
 use br_commons::text;
 use std::collections::{HashMap, HashSet};
-use std::rc::{Rc, Weak};
-
-/// A largura da seta de abrir/fechar (e do espaço que a substitui numa folha, para alinhar os nomes).
-const TOGGLE_WIDTH: i32 = 26;
-
-/// O abre/fecha de uma linha de árvore (Plano de Contas, relatórios, orçamento): põe em `into` a seta (ou, numa folha, o
-/// espaço dela) e, num grupo, faz a linha toda (`row`) abrir e fechar, como a seta. Botões e campos da linha tratam o
-/// próprio clique. Devolve a seta, cujo texto (▸/▾) a tela ajusta ao abrir e fechar.
-pub(crate) fn expander(
-    me: &Weak<Shell>,
-    row: Widget,
-    into: Widget,
-    branch: bool,
-    label: &str,
-    toggle: impl Fn(&Shell) + 'static,
-) -> Option<Widget> {
-    if !branch {
-        into.append(Widget::label("").min_width(TOGGLE_WIDTH));
-        return None;
-    }
-    let toggle: Rc<dyn Fn(&Shell)> = Rc::new(toggle);
-    let arrow = {
-        let toggle = Rc::clone(&toggle);
-        action(me, "▸", move |shell| toggle(shell))
-            .flat()
-            .class("dr-toggle")
-            .tooltip(&format!("Abrir ou fechar {label}"))
-    };
-    into.append(arrow);
-    let me = me.clone();
-    row.on_press(move || {
-        if let Some(shell) = me.upgrade() {
-            toggle(&shell);
-        }
-    });
-    let _ = row.class("dr-clickable");
-    Some(arrow)
-}
-
-/// A seta de [`expander`] mostrando se o grupo está aberto (▾) ou fechado (▸).
-pub(crate) fn show_open(arrow: Widget, open: bool) {
-    arrow.set_label(if open { "▾" } else { "▸" });
-}
 
 /// Quais contas aparecem, na ordem de `accounts`.
 ///

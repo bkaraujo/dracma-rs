@@ -1,6 +1,13 @@
-//! As constantes da interface: tamanhos, limites e textos que mais de um ponto do desktop usa.
+//! A interface comum do desktop: as constantes (tamanhos, limites e textos) e os componentes reutilizáveis — botões de ícone
+//! (editar, excluir), listas suspensas e o abre/fecha das árvores.
 //!
-//! Constante nova de interface entra aqui, não solta num módulo de tela (ver `docs/UI-DESKTOP.md`).
+//! Constante ou componente que mais de uma tela usa entra aqui, não repetido num módulo de tela (ver `docs/UI-DESKTOP.md`).
+
+use crate::api::Opt;
+use crate::shell::Shell;
+use br_commons::font_awesome::solid;
+use br_commons::gui::gtk::Widget;
+use std::rc::{Rc, Weak};
 
 // Janela e página
 /// Largura de cada lado do cabeçalho da página, para o título ficar no centro.
@@ -57,3 +64,128 @@ pub const R_AVERAGE: i32 = 100;
 
 /// Cada coluna de mês da grade do orçamento (o campo cabe `1.234,56`).
 pub const B_MONTH: i32 = 84;
+
+// Componentes
+
+/// O clique de um componente que age sobre a tela: chama `run` com o [`Shell`], se ele ainda existir.
+pub(crate) fn on_shell(me: &Weak<Shell>, run: impl Fn(&Shell) + 'static) -> impl Fn() + 'static {
+    let me = me.clone();
+    move || {
+        if let Some(shell) = me.upgrade() {
+            run(&shell);
+        }
+    }
+}
+
+/// Um botão de ícone (glifo da Font Awesome, classe `dr-icon`) com a dica `tip`.
+pub(crate) fn icon_button(glyph: &str, tip: &str, run: impl Fn() + 'static) -> Widget {
+    Widget::button(glyph, run).class("dr-icon").tooltip(tip)
+}
+
+/// O lápis de editar: amarelo; a dica nomeia o registro (`Editar lançamento "X"`).
+pub(crate) fn edit_button(tip: &str, run: impl Fn() + 'static) -> Widget {
+    icon_button(solid::PENCIL.text(), tip, run).class("dr-edit")
+}
+
+/// A lixeira de excluir: vermelha; a dica diz o que será excluído (`Excluir lançamento "X"`).
+pub(crate) fn trash_button(tip: &str, run: impl Fn() + 'static) -> Widget {
+    icon_button(solid::TRASH_CAN.text(), tip, run)
+        .class("dr-danger-icon")
+        .class("dr-trash")
+}
+
+/// Bloqueia `button` se há `reason` (posição fechada, conta que não permite…): fica visível, esmaecido, com o motivo na dica.
+pub(crate) fn blocked(button: Widget, reason: Option<&str>) -> Widget {
+    match reason {
+        Some(reason) => {
+            button.set_sensitive(false);
+            button.tooltip(reason)
+        }
+        None => button,
+    }
+}
+
+/// A lista suspensa de `options`, na posição de `wanted` (a primeira se não houver). Ler com [`picked`].
+pub(crate) fn dropdown(options: &[Opt], wanted: &str) -> Widget {
+    let labels: Vec<String> = options.iter().map(|option| option.label.clone()).collect();
+    let widget = Widget::dropdown(&labels).expand(true, false);
+    widget.set_selected(
+        options
+            .iter()
+            .position(|option| option.value == wanted)
+            .unwrap_or(0),
+    );
+    widget
+}
+
+/// O valor escolhido numa [`dropdown`] (vazio se nenhum).
+pub(crate) fn picked(widget: Widget, options: &[Opt]) -> String {
+    widget
+        .selected()
+        .and_then(|position| options.get(position))
+        .map(|option| option.value.clone())
+        .unwrap_or_default()
+}
+
+/// A posição de `wanted` numa [`choose_dropdown`]: 0 é o "Escolha…".
+pub(crate) fn choose_position(options: &[Opt], wanted: &str) -> usize {
+    options
+        .iter()
+        .position(|option| option.value == wanted)
+        .map_or(0, |position| position + 1)
+}
+
+/// A lista suspensa de `options` com "Escolha…" na frente, na posição de `wanted`. Ler com [`chosen`].
+pub(crate) fn choose_dropdown(options: &[Opt], wanted: &str) -> Widget {
+    let mut items = vec![CHOOSE.to_owned()];
+    items.extend(options.iter().map(|option| option.label.clone()));
+    let widget = Widget::dropdown(&items).expand(true, false);
+    widget.set_selected(choose_position(options, wanted));
+    widget
+}
+
+/// O valor escolhido numa [`choose_dropdown`] (vazio se for o "Escolha…").
+pub(crate) fn chosen(widget: Widget, options: &[Opt]) -> String {
+    widget
+        .selected()
+        .and_then(|position| position.checked_sub(1))
+        .and_then(|position| options.get(position))
+        .map(|option| option.value.clone())
+        .unwrap_or_default()
+}
+
+/// A largura da seta de abrir/fechar (e do espaço que a substitui numa folha, para alinhar os nomes).
+const TOGGLE_WIDTH: i32 = 26;
+
+/// O abre/fecha de uma linha de árvore (Plano de Contas, relatórios, orçamento): põe em `into` a seta (ou, numa folha, o
+/// espaço dela) e, num grupo, faz a linha toda (`row`) abrir e fechar, como a seta. Botões e campos da linha tratam o
+/// próprio clique. Devolve a seta, que [`show_open`] ajusta ao abrir e fechar.
+pub(crate) fn expander(
+    row: Widget,
+    into: Widget,
+    branch: bool,
+    label: &str,
+    toggle: impl Fn() + 'static,
+) -> Option<Widget> {
+    if !branch {
+        into.append(Widget::label("").min_width(TOGGLE_WIDTH));
+        return None;
+    }
+    let toggle: Rc<dyn Fn()> = Rc::new(toggle);
+    let arrow = {
+        let toggle = Rc::clone(&toggle);
+        Widget::button("▸", move || toggle())
+            .flat()
+            .class("dr-toggle")
+            .tooltip(&format!("Abrir ou fechar {label}"))
+    };
+    into.append(arrow);
+    row.on_press(move || toggle());
+    let _ = row.class("dr-clickable");
+    Some(arrow)
+}
+
+/// A seta de [`expander`] mostrando se o grupo está aberto (▾) ou fechado (▸).
+pub(crate) fn show_open(arrow: Widget, open: bool) {
+    arrow.set_label(if open { "▾" } else { "▸" });
+}

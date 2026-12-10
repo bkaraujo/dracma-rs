@@ -5,10 +5,11 @@
 //! acrescenta uma linha; a lixeira a tira (o servidor lê os índices até `lines` e pula os que não vieram); o 🔗 vincula a linha a
 //! um projeto numa janela própria. Recusado, o formulário volta com o digitado e cada erro ao lado do campo (UI-70, UI-71).
 
-use crate::accounts::{chosen, dropdown_of, field};
+use crate::accounts::field;
 use crate::api::{ApiError, Level, Opt, WriteError, options_of, text_of};
 use crate::screen::Screen;
 use crate::shell::{Shell, action, scale};
+use crate::ui;
 use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::serializer::Node;
@@ -314,9 +315,9 @@ impl Shell {
         let line = Widget::hbox(8);
         let due = text_field(&from_iso(draft.value(&name("due"))), "dd/mm/aaaa");
         let installment = text_field(draft.value(&name("installment")), "");
-        let from = dropdown_of(&draft.offer.accounts, draft.value(&name("from")));
+        let from = ui::choose_dropdown(&draft.offer.accounts, draft.value(&name("from")));
         let amount = text_field(draft.value(&name("amount")), "0,00").align_text(1.0);
-        let to = dropdown_of(&draft.offer.accounts, draft.value(&name("to")));
+        let to = ui::choose_dropdown(&draft.offer.accounts, draft.value(&name("to")));
         let memo = text_field(draft.value(&name("memo")), "");
         line.append(fixed(field("Vencimento", due, error("due")), W_DUE));
         line.append(fixed(
@@ -354,11 +355,7 @@ impl Shell {
         }
         let remove = {
             let state = Rc::clone(state);
-            Widget::button(solid::TRASH_CAN.text(), move || remove_line(&state, index))
-                .class("dr-icon")
-                .class("dr-danger-icon")
-                .class("dr-trash")
-                .tooltip("Excluir a linha")
+            ui::trash_button("Excluir a linha", move || remove_line(&state, index))
         };
         let icons = Widget::hbox(2);
         icons.append(link);
@@ -443,16 +440,10 @@ impl Shell {
                 .class("dr-dialog-title")
                 .left(),
         );
-        let pick = |options: &[Opt], wanted: &str| {
-            let labels: Vec<String> = options.iter().map(|o| o.label.clone()).collect();
-            let widget = Widget::dropdown(&labels).expand(true, false);
-            widget.set_selected(options.iter().position(|o| o.value == wanted).unwrap_or(0));
-            widget
-        };
         let projects = Rc::new(draft.offer.projects.clone());
         let items = Rc::new(items.to_vec());
-        let project_list = pick(&projects, project);
-        let item_list = pick(&items, item);
+        let project_list = ui::dropdown(&projects, project);
+        let item_list = ui::dropdown(&items, item);
         item_list.set_sensitive(!project.is_empty());
         card.append(field("Projeto", project_list, None));
         card.append(field("Item do projeto", item_list, None));
@@ -641,9 +632,12 @@ fn collect(form: &FormW) -> Draft {
         let i = line.index;
         values.insert(format!("due{i}"), line.due.entry_text());
         values.insert(format!("installment{i}"), line.installment.entry_text());
-        values.insert(format!("from{i}"), chosen(line.from, &draft.offer.accounts));
+        values.insert(
+            format!("from{i}"),
+            ui::chosen(line.from, &draft.offer.accounts),
+        );
         values.insert(format!("amount{i}"), line.amount.entry_text());
-        values.insert(format!("to{i}"), chosen(line.to, &draft.offer.accounts));
+        values.insert(format!("to{i}"), ui::chosen(line.to, &draft.offer.accounts));
         values.insert(format!("memo{i}"), line.memo.entry_text());
     }
     draft

@@ -6,8 +6,8 @@
 
 use crate::api::{Badge, Ledger, Line, Mark, Money, StatementView, Summary};
 use crate::shell::Shell;
+use crate::ui;
 use br_commons::crypto::base64_encode;
-use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{self, Align, Widget};
 use br_commons::warn;
 use std::rc::Weak;
@@ -200,30 +200,13 @@ fn badge_chip(badge: &Badge) -> Widget {
 /// ícone: clicar na linha abre o lançamento, e é nos detalhes que se edita.
 fn line_actions(me: &Weak<Shell>, line: &Line) -> Widget {
     let box_ = Widget::hbox(2).min_width(32).expand(false, false);
-    let reason = line.locked.clone().unwrap_or_default();
-    let delete_tip = format!("Excluir lançamento \"{}\"", line.description);
-    let open = |glyph: &str, tip: &str, enabled: bool, run: Box<dyn Fn(&Shell)>| {
-        let weak = me.clone();
-        let button = Widget::button(glyph, move || {
-            if let Some(shell) = weak.upgrade() {
-                run(&shell);
-            }
-        })
-        .class("dr-icon")
-        .tooltip(if enabled { tip } else { &reason });
-        button.set_sensitive(enabled);
-        button
-    };
-    let deletable = line.actions == "all";
     let id = line.id.clone();
-    let delete = open(
-        solid::TRASH_CAN.text(),
-        &delete_tip,
-        deletable,
-        Box::new(move |shell| shell.open_entry_deletion(&id)),
-    )
-    .class("dr-danger-icon")
-    .class("dr-trash");
+    let delete = ui::trash_button(
+        &format!("Excluir lançamento \"{}\"", line.description),
+        ui::on_shell(me, move |shell| shell.open_entry_deletion(&id)),
+    );
+    let reason = line.locked.clone().unwrap_or_default();
+    let delete = ui::blocked(delete, (line.actions != "all").then_some(reason.as_str()));
     box_.append(delete);
     box_
 }

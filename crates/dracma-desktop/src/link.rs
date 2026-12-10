@@ -7,6 +7,7 @@ use crate::accounts::{buttons, field, general_error};
 use crate::api::{Leg, Level, Opt, WriteError};
 use crate::entry::Mode;
 use crate::shell::{Shell, scale};
+use crate::ui;
 use br_commons::gui::gtk::Widget;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -20,28 +21,6 @@ struct Link {
     project: String,
     items: Vec<Opt>,
     item: String,
-}
-
-/// A lista suspensa de `options` (já com o "nenhum" na frente), na posição de `wanted`; a primeira se não houver.
-fn dropdown(options: &[Opt], wanted: &str) -> Widget {
-    let labels: Vec<String> = options.iter().map(|option| option.label.clone()).collect();
-    let widget = Widget::dropdown(&labels).expand(true, false);
-    widget.set_selected(
-        options
-            .iter()
-            .position(|option| option.value == wanted)
-            .unwrap_or(0),
-    );
-    widget
-}
-
-/// O valor da posição escolhida (vazio se nenhuma).
-fn picked(widget: Widget, options: &[Opt]) -> String {
-    widget
-        .selected()
-        .and_then(|position| options.get(position))
-        .map(|option| option.value.clone())
-        .unwrap_or_default()
 }
 
 impl Shell {
@@ -85,13 +64,13 @@ impl Shell {
         card.append(Widget::label("Associar a projeto").class("dr-dialog-title"));
         general_error(card, errors);
 
-        let project = dropdown(&link.projects, &link.project);
+        let project = ui::dropdown(&link.projects, &link.project);
         card.append(field(
             "Projeto",
             project,
             errors.get(&format!("lineProject{}", link.index)),
         ));
-        let item = dropdown(&link.items, &link.item);
+        let item = ui::dropdown(&link.items, &link.item);
         item.set_sensitive(!link.project.is_empty());
         card.append(field(
             "Item",
@@ -105,7 +84,7 @@ impl Shell {
             let (me, link) = (self.me.clone(), Rc::clone(&shared));
             project.on_selected(move || {
                 let Some(shell) = me.upgrade() else { return };
-                let chosen = picked(project, &link.projects);
+                let chosen = ui::picked(project, &link.projects);
                 if chosen != link.project {
                     let next = Link {
                         project: chosen,
@@ -122,8 +101,8 @@ impl Shell {
                 if let Some(shell) = me.upgrade() {
                     shell.save_link(
                         &link,
-                        &picked(project, &link.projects),
-                        &picked(item, &link.items),
+                        &ui::picked(project, &link.projects),
+                        &ui::picked(item, &link.items),
                     );
                 }
             })

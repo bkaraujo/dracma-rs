@@ -3,6 +3,7 @@
 
 use crate::api::{ApiError, Entry, Leg, Level, Opt, Reversal, WriteError, Written};
 use crate::shell::{Shell, action};
+use crate::ui;
 use crate::ui::{GAP_ACT, W_ACC, W_ACT, W_AMT, W_DAY, W_INST, W_MEMO, W_PAID, W_PROJ};
 use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{Align, Widget};
@@ -88,20 +89,6 @@ impl EntryEdit {
     pub(crate) fn close(&mut self) {
         *self = Self::default();
     }
-}
-
-/// A posição da conta `id` na lista `options`, ou 0.
-fn index_of(options: &[Opt], id: &str) -> usize {
-    options.iter().position(|o| o.value == id).unwrap_or(0)
-}
-
-/// O id da conta escolhida na lista suspensa.
-fn picked(dropdown: Widget, options: &[Opt]) -> String {
-    dropdown
-        .selected()
-        .and_then(|position| options.get(position))
-        .map(|option| option.value.clone())
-        .unwrap_or_default()
 }
 
 /// Um campo de texto com largura fixa; só de leitura fora da edição.
@@ -428,11 +415,9 @@ impl Shell {
                 view,
                 Place::Center,
             );
-            let from = Widget::dropdown(&labels(&entry.accounts)).expand(true, false);
-            from.set_selected(index_of(&entry.accounts, &leg.from_id));
+            let from = ui::dropdown(&entry.accounts, &leg.from_id);
             from.set_sensitive(editing && !leg.locked && !leg.mirrored);
-            let to = Widget::dropdown(&labels(&entry.accounts)).expand(true, false);
-            to.set_selected(index_of(&entry.accounts, &leg.to_id));
+            let to = ui::dropdown(&entry.accounts, &leg.to_id);
             to.set_sensitive(editing && !leg.locked && !leg.mirrored);
             let memo = short_value(
                 if view && leg.memo.is_empty() {
@@ -659,13 +644,10 @@ impl Shell {
         .class("dr-icon")
         .tooltip("Estornar perna");
         box_.append(reverse);
-        let remove = action(&self.me, solid::TRASH_CAN.text(), move |shell| {
-            shell.toggle_leg(index)
-        })
-        .class("dr-icon")
-        .class("dr-danger-icon")
-        .class("dr-trash")
-        .tooltip("Excluir linha");
+        let remove = ui::trash_button(
+            "Excluir linha",
+            ui::on_shell(&self.me, move |shell| shell.toggle_leg(index)),
+        );
         remove.set_sensitive(!leg.locked && mode == Mode::Edit);
         box_.append(remove);
         box_
@@ -766,18 +748,10 @@ impl Shell {
         );
         row.append(Widget::label(&reversal.amount.text).class("dr-amount"));
         if mode != Mode::View {
-            let weak = self.me.clone();
-            row.append(
-                Widget::button(solid::TRASH_CAN.text(), move || {
-                    if let Some(shell) = weak.upgrade() {
-                        shell.toggle_reversal(position, row);
-                    }
-                })
-                .class("dr-icon")
-                .class("dr-danger-icon")
-                .class("dr-trash")
-                .tooltip("Excluir estorno"),
-            );
+            row.append(ui::trash_button(
+                "Excluir estorno",
+                ui::on_shell(&self.me, move |shell| shell.toggle_reversal(position, row)),
+            ));
         }
         row
     }
@@ -842,12 +816,12 @@ impl Shell {
             ));
             fields.extend(changed(
                 format!("from{i}"),
-                picked(w.from, &entry.accounts),
+                ui::picked(w.from, &entry.accounts),
                 &w.leg.from_id,
             ));
             fields.extend(changed(
                 format!("to{i}"),
-                picked(w.to, &entry.accounts),
+                ui::picked(w.to, &entry.accounts),
                 &w.leg.to_id,
             ));
             fields.extend(changed(
