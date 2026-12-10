@@ -2,12 +2,14 @@
 //! devolve os dados de uma tela ou janela; uma escrita devolve o resultado; um formulário recusado, [`invalid`] (422).
 
 mod account;
+mod budget;
 mod layout;
 mod same_origin;
 mod settings;
 pub mod tree;
 
 pub use account::AccountApi;
+pub use budget::BudgetApi;
 pub use layout::LayoutApi;
 pub use same_origin::SameOrigin;
 pub use settings::SettingsApi;

@@ -259,6 +259,32 @@ impl Formats {
             .unwrap_or_default()
     }
 
+    /// `value` com `places` casas, arredondado meio para cima, e com o separador de milhar quando `grouped` (o `%,.2f`
+    /// do `String.format`). Texto que não é decimal sai como está.
+    pub fn fixed(self, value: &Value, places: usize, grouped: bool) -> String {
+        let plain = match value {
+            Value::Str(text) => text.trim().to_owned(),
+            Value::Int(value) => value.to_string(),
+            Value::Float(value) => format!("{value:.places$}"),
+            Value::Money(amount) => amount.plain(),
+            other => return self.argument(other),
+        };
+        let Some((negative, whole, fraction)) = rounded(&plain, places) else {
+            return plain;
+        };
+        let (_, decimal) = self.separators();
+        let mut number = if grouped { self.group(&whole) } else { whole };
+        if places > 0 {
+            number.push(decimal);
+            number.push_str(&fraction);
+        }
+        let zero = number.bytes().all(|b| !(b'1'..=b'9').contains(&b));
+        if negative && !zero {
+            number.insert(0, '-');
+        }
+        number
+    }
+
     /// Formatação padrão de um argumento de mensagem, pelo tipo.
     pub fn argument(self, value: &Value) -> String {
         match value {
@@ -272,6 +298,48 @@ impl Formats {
             Value::Month(month) => self.month_long(*month),
         }
     }
+}
+
+/// As partes de um decimal (`-12.345`) com `places` casas, arredondado meio para cima: sinal, inteiro e fração.
+fn rounded(text: &str, places: usize) -> Option<(bool, String, String)> {
+    let (negative, digits) = text
+        .strip_prefix('-')
+        .map_or((false, text), |rest| (true, rest));
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let decimal = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    if whole.is_empty() || !decimal(whole) || !decimal(fraction) {
+        return None;
+    }
+    let mut kept: Vec<u8> = whole.bytes().collect();
+    let mut tail: Vec<u8> = fraction.bytes().collect();
+    tail.resize(tail.len().max(places + 1), b'0');
+    let up = tail[places] >= b'5';
+    kept.extend_from_slice(&tail[..places]);
+    if up {
+        let mut index = kept.len();
+        loop {
+            if index == 0 {
+                kept.insert(0, b'1');
+                break;
+            }
+            index -= 1;
+            if kept[index] == b'9' {
+                kept[index] = b'0';
+            } else {
+                kept[index] += 1;
+                break;
+            }
+        }
+    }
+    let split = kept.len() - places;
+    let text = String::from_utf8(kept).ok()?;
+    let (whole, fraction) = text.split_at(split);
+    let whole = whole.trim_start_matches('0');
+    Some((
+        negative,
+        if whole.is_empty() { "0" } else { whole }.to_owned(),
+        fraction.to_owned(),
+    ))
 }
 
 /// Moeda sem símbolo próprio: o código.

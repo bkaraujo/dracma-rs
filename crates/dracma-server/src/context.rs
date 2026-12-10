@@ -1,7 +1,7 @@
 //! A montagem da aplicação: o banco aberto e verificado, os repositórios e casos de uso de cada contexto, e o servidor
 //! web com as rotas da API.
 
-use crate::api::{AccountApi, LayoutApi, SameOrigin, SettingsApi};
+use crate::api::{AccountApi, BudgetApi, LayoutApi, SameOrigin, SettingsApi};
 use crate::config::Database;
 use br_commons::persistence::sql::DataSource;
 use br_commons::web::filter::RequestLoggingFilter;
@@ -10,13 +10,15 @@ use dracma_accounting::app::{
     AccountUseCase, LedgerAccountRules, LedgerUseCase, SettingsUseCase, Transactions,
 };
 use dracma_accounting::domain::{
-    AccountRepository, AccountTypeRepository, LedgerRepository, NobodyListens,
-    TransactionRepository,
+    AccountRepository, AccountTypeRepository, LedgerRepository, TransactionRepository,
 };
 use dracma_accounting::infra::{
     SqlAccountRepository, SqlAccountTypeRepository, SqlLedgerRepository, SqlSettingsRepository,
     SqlTransactionRepository, SqlTransactions,
 };
+use dracma_budget::app::{BudgetAccountRebased, BudgetUseCase};
+use dracma_budget::domain::BudgetRepository;
+use dracma_budget::infra::{SqlBudgetRepository, SqlRealizedRepository};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
@@ -40,6 +42,8 @@ pub struct Dracma {
     pub settings: SettingsUseCase,
     /// O plano de contas; o seu repositório ([`AccountUseCase::repository`]) serve aos outros contextos.
     pub accounts: AccountUseCase,
+    /// O orçamento do ano.
+    pub budgets: BudgetUseCase,
 }
 
 impl Dracma {
@@ -80,12 +84,20 @@ impl Dracma {
             Arc::clone(&entries),
             Arc::clone(&transactions),
         );
-        // o orçamento (DRC-25) passa a escutar a exclusão de contas no lugar de NobodyListens
+        let budget_repository: Arc<dyn BudgetRepository> =
+            Arc::new(SqlBudgetRepository::new(database.clone()));
+        let budgets = BudgetUseCase::new(
+            Arc::clone(&budget_repository),
+            Arc::clone(&account_repository),
+            Arc::new(SqlRealizedRepository::new(database.clone())),
+            Arc::clone(&transactions),
+        );
+        // o orçamento segue a exclusão de contas
         let accounts = AccountUseCase::new(
             account_repository,
             Arc::clone(&account_types),
             Arc::clone(&entries),
-            Arc::new(NobodyListens),
+            Arc::new(BudgetAccountRebased::new(budget_repository)),
             Arc::clone(&transactions),
             Arc::new(LedgerAccountRules::new(ledger_repository, entries)),
         );
@@ -99,6 +111,7 @@ impl Dracma {
             ledger,
             settings,
             accounts,
+            budgets,
         })
     }
 
@@ -108,6 +121,7 @@ impl Dracma {
             Box::new(LayoutApi::new(self.ledger.clone())),
             Box::new(SettingsApi::new(self.settings.clone())),
             Box::new(AccountApi::new(self.accounts.clone(), self.ledger.clone())),
+            Box::new(BudgetApi::new(self.accounts.clone(), self.budgets.clone())),
         ]
     }
 

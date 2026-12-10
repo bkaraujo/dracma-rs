@@ -9,5 +9,8 @@ publish.workspace = true
 br-commons.workspace = true
 dracma-accounting.workspace = true
 
+[dev-dependencies]
+br-commons = { workspace = true, features = ["testing"] }
+
 [lints]
 workspace = true

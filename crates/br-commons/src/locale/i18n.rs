@@ -2,7 +2,7 @@
 //!
 //! Um módulo mantém o próprio pacote [registrando](register) um prefixo de chave: as chaves que começam com ele
 //! resolvem ali (vence o prefixo mais longo); as demais ficam em `messages`, que a biblioteca não traz (chave
-//! desconhecida volta como está). O modelo é o de `String.format`: `%s`, `%d`, `%%`, `%n` e `%1$s`.
+//! desconhecida volta como está). O modelo é o de `String.format`: `%s`, `%d`, `%%`, `%n`, `%1$s` e `%,.2f`.
 
 use super::bundle::parse_properties;
 use super::formats::{Formats, Value};
@@ -73,7 +73,7 @@ pub fn of_in(key: &str, locale: Locale, args: &[Value]) -> String {
     }
 }
 
-/// `String.format` mínimo: `%s`, `%d`, `%n`, `%%` e `%N$s`.
+/// `String.format` mínimo: `%s`, `%d`, `%n`, `%%`, `%N$s` e `%,.Nf` (decimal com `N` casas; `,` agrupa os milhares).
 fn format_pattern(pattern: &str, locale: Locale, args: &[Value]) -> String {
     let formats = Formats::new(locale);
     let mut result = String::with_capacity(pattern.len() + 16);
@@ -89,7 +89,27 @@ fn format_pattern(pattern: &str, locale: Locale, args: &[Value]) -> String {
             digits.push(d);
         }
         let positional = chars.next_if_eq(&'$').is_some() && !digits.is_empty();
+        let grouped = chars.next_if_eq(&',').is_some();
+        let mut precision = None;
+        if chars.next_if_eq(&'.').is_some() {
+            let mut places = String::new();
+            while let Some(d) = chars.next_if(char::is_ascii_digit) {
+                places.push(d);
+            }
+            precision = places.parse::<usize>().ok();
+        }
         match chars.next() {
+            Some('f') => {
+                let index = if positional {
+                    digits.parse::<usize>().unwrap_or(1).saturating_sub(1)
+                } else {
+                    next += 1;
+                    next - 1
+                };
+                if let Some(value) = args.get(index) {
+                    result.push_str(&formats.fixed(value, precision.unwrap_or(6), grouped));
+                }
+            }
             Some('%') => result.push('%'),
             Some('n') => result.push('\n'),
             Some('s' | 'd') => {
@@ -161,6 +181,27 @@ mod tests {
         assert_eq!(
             of_in("fmt.deep.a", Locale::PtBr, &["x".into(), Value::Int(1500)]),
             "B 1.500 x 100%"
+        );
+    }
+
+    #[test]
+    fn a_fixed_decimal_takes_its_places_and_groups_when_asked() {
+        let decimal = |text: &str| Value::Str(text.to_owned());
+        assert_eq!(
+            format_pattern("R$ %,.2f", Locale::PtBr, &[decimal("9999999999.99")]),
+            "R$ 9.999.999.999,99"
+        );
+        assert_eq!(
+            format_pattern("$%,.2f", Locale::EnUs, &[decimal("1234.5")]),
+            "$1,234.50"
+        );
+        assert_eq!(
+            format_pattern(
+                "%.1f|%.0f",
+                Locale::PtBr,
+                &[decimal("-1234.56"), Value::Int(7)]
+            ),
+            "-1234,6|7"
         );
     }
 }
