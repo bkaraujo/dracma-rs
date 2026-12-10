@@ -3,6 +3,7 @@
 mod account;
 mod ledger;
 mod settings;
+mod statement;
 mod transaction;
 mod transactions;
 
@@ -14,6 +15,7 @@ pub use account::{
 };
 pub use ledger::{LedgerUseCase, ROOT_NOT_INACTIVABLE_KEY};
 pub use settings::{MAX_SECONDS, MIN_SECONDS, SettingsUseCase};
+pub use statement::{NOT_ALLOWED_KEY as STATEMENT_NOT_ALLOWED_KEY, StatementUseCase};
 pub use transaction::{
     InstallmentPlan, InstallmentUpdateSpec, ItemRefund, LedgerTransactionRules,
     TransactionCreateSpec, TransactionReverseSpec, TransactionRules, TransactionUpdateSpec,

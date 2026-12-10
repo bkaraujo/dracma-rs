@@ -11,6 +11,7 @@ pub mod money;
 mod project;
 mod same_origin;
 mod settings;
+mod statement;
 pub mod tree;
 
 pub use account::AccountApi;
@@ -21,6 +22,7 @@ pub use layout::LayoutApi;
 pub use project::ProjectApi;
 pub use same_origin::SameOrigin;
 pub use settings::SettingsApi;
+pub use statement::StatementApi;
 
 use br_commons::business::BusinessError;
 use br_commons::chrono::YearMonth;

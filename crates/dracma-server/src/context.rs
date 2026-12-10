@@ -4,7 +4,7 @@
 use crate::api::entry::projects::{Entries, NoProjects};
 use crate::api::{
     AccountApi, BudgetApi, EntryApi, InstallmentsApi, LayoutApi, ProjectApi, SameOrigin,
-    SettingsApi,
+    SettingsApi, StatementApi,
 };
 use crate::config::Database;
 use br_commons::persistence::sql::DataSource;
@@ -12,7 +12,7 @@ use br_commons::web::filter::RequestLoggingFilter;
 use br_commons::web::{WebResource, WebServer};
 use dracma_accounting::app::{
     AccountUseCase, LedgerAccountRules, LedgerTransactionRules, LedgerUseCase, SettingsUseCase,
-    TransactionUseCase, Transactions,
+    StatementUseCase, TransactionUseCase, Transactions,
 };
 use dracma_accounting::domain::{
     AccountRepository, AccountTypeRepository, LedgerRepository, TransactionRepository,
@@ -62,6 +62,8 @@ pub struct Dracma {
     pub project_reports: ProjectReportUseCase,
     /// Os lançamentos e o seu vínculo com os projetos (DRC-27 liga os projetos).
     pub entries: Entries,
+    /// O extrato das contas.
+    pub statements: StatementUseCase,
 }
 
 impl Dracma {
@@ -127,6 +129,8 @@ impl Dracma {
             Arc::new(NoProjects),
             Arc::clone(&transactions),
         );
+        let statements =
+            StatementUseCase::new(Arc::clone(&account_repository), Arc::clone(&entries));
         // o orçamento segue a exclusão de contas
         let accounts = AccountUseCase::new(
             account_repository,
@@ -151,6 +155,7 @@ impl Dracma {
             project_groups,
             project_reports,
             entries: linked,
+            statements,
         })
     }
 
@@ -204,6 +209,12 @@ impl Dracma {
             Box::new(InstallmentsApi::new(
                 self.entries.transactions.clone(),
                 self.accounts.clone(),
+                self.ledger.clone(),
+                std::sync::Arc::clone(&self.entries.projects),
+            )),
+            Box::new(StatementApi::new(
+                self.accounts.clone(),
+                self.statements.clone(),
                 self.ledger.clone(),
                 std::sync::Arc::clone(&self.entries.projects),
             )),

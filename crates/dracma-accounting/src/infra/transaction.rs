@@ -8,8 +8,8 @@
 use super::{flag, ids, infrastructure, marks, now_utc, number};
 use crate::domain::installments;
 use crate::domain::{
-    Account, AccountRepository, AccountingResult, Reversal, Transaction, TransactionNature,
-    TransactionRepository, TransactionSplit,
+    Account, AccountRepository, AccountingResult, Opening, Reversal, Transaction,
+    TransactionNature, TransactionRepository, TransactionSplit,
 };
 use br_commons::business::BusinessError;
 use br_commons::chrono::{Date, DateTime};
@@ -296,6 +296,64 @@ impl TransactionRepository for SqlTransactionRepository {
             read_columns()
         );
         Ok(self.read(&sql, &[id.into()])?.into_iter().next())
+    }
+
+    fn touching(
+        &self,
+        accounts: &[Account],
+        first: Date,
+        last: Date,
+    ) -> AccountingResult<Vec<Transaction>> {
+        if accounts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let count = accounts.len();
+        let sql = format!(
+            "select {} from {LEGS} where t.id_transaction in (select cod_transaction from transaction_split \
+             where cod_account in ({})) and {EFFECTIVE} between ${} and ${} \
+             order by t.dat_posted_on desc, t.tms_created_at desc, t.id_transaction, s.num_split",
+            read_columns(),
+            marks(1, count),
+            count + 1,
+            count + 2
+        );
+        let mut params = ids(accounts.iter().map(|account| account.id.as_str()));
+        params.push(Value::Date(first));
+        params.push(Value::Date(last));
+        self.read(&sql, &params)
+    }
+
+    /// Uma soma por conta e por `flg_realized` da perna: a coluna já guarda o que sai como negativo. Cada perna conta
+    /// no seu dia ([`EFFECTIVE`]).
+    fn opening(&self, accounts: &[Account], day: Date) -> AccountingResult<Opening> {
+        if accounts.is_empty() {
+            return Ok(Opening::default());
+        }
+        let count = accounts.len();
+        let sql = format!(
+            "select s.cod_account, s.flg_realized, sum(s.dec_amount) as dec_amount from {LEGS} \
+             where s.cod_account in ({}) and {EFFECTIVE} < ${} group by s.cod_account, s.flg_realized",
+            marks(1, count),
+            count + 1
+        );
+        let mut params = ids(accounts.iter().map(|account| account.id.as_str()));
+        params.push(Value::Date(day));
+        let rows = self.database.query(&sql, &params).map_err(infrastructure)?;
+        let mut opening = Opening::default();
+        for row in &rows {
+            let id: String = row.get("cod_account").map_err(infrastructure)?;
+            let Some(account) = accounts.iter().find(|account| account.id == id) else {
+                continue;
+            };
+            let sum = amount(row, "dec_amount").map_err(infrastructure)?;
+            let side = if flag(row, "flg_realized").map_err(infrastructure)? {
+                &mut opening.realized
+            } else {
+                &mut opening.planned
+            };
+            side.insert(account.clone(), sum);
+        }
+        Ok(opening)
     }
 
     fn installed(&self) -> AccountingResult<Vec<Transaction>> {

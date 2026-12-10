@@ -1248,3 +1248,107 @@ fn a_leg_moved_by_the_same_id_keeps_when_it_was_first_written() {
         .collect();
     assert_eq!(numbers, [Some(2), Some(2)]);
 }
+
+// ------------------------------------------------------------------------------------------ JDBCLedgerReadsTest, opening
+
+impl Book {
+    fn moved(
+        &self,
+        on: Date,
+        from: &Account,
+        to: &Account,
+        cents: i64,
+        realized: bool,
+    ) -> Transaction {
+        let mut spec = TransactionCreateSpec::new("Movimento", on, pair(from, to, cents));
+        spec.realized = realized;
+        self.entries.create(spec).unwrap()
+    }
+}
+
+#[test]
+fn touching_in_a_period_keeps_only_the_transactions_posted_in_it_both_ends_included() {
+    let book = Book::over(database_or_skip!());
+    book.moved(day(2026, 2, 28), &book.bank, &book.market, 100, true);
+    let first = book.moved(day(2026, 3, 1), &book.bank, &book.market, 200, true);
+    let last = book.moved(day(2026, 3, 31), &book.bank, &book.market, 300, true);
+    book.moved(day(2026, 4, 1), &book.bank, &book.market, 400, true);
+
+    let march = book
+        .repository
+        .touching(
+            std::slice::from_ref(&book.market),
+            day(2026, 3, 1),
+            day(2026, 3, 31),
+        )
+        .unwrap();
+
+    let ids: Vec<&str> = march.iter().map(|found| found.id.as_str()).collect();
+    assert_eq!(ids, [last.id.as_str(), first.id.as_str()]);
+    assert_eq!(march[0].splits.len(), 2);
+    assert!(
+        book.repository
+            .touching(&[], day(2026, 3, 1), day(2026, 3, 31))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn an_installment_comes_only_with_the_legs_of_the_period() {
+    let book = Book::over(database_or_skip!());
+    let purchase = book.bought(
+        "Assinatura",
+        bought_on(),
+        30_000,
+        Some(InstallmentPlan::of(3)),
+    );
+    let next = bought_on().year_month().plus_months(1);
+    let found = book
+        .repository
+        .touching(
+            std::slice::from_ref(&book.card),
+            next.first_day(),
+            next.last_day(),
+        )
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].id, purchase.id);
+    assert!(
+        found[0]
+            .splits
+            .iter()
+            .all(|split| split.installment == Some(2))
+    );
+}
+
+#[test]
+fn the_opening_sums_the_realized_and_the_planned_apart_in_one_read() {
+    let book = Book::over(database_or_skip!());
+    book.moved(day(2032, 1, 5), &book.bank, &book.market, 100, true);
+    book.moved(day(2032, 1, 6), &book.bank, &book.market, 30, true);
+    book.moved(day(2032, 1, 7), &book.bank, &book.market, 50, false);
+    book.moved(day(2032, 2, 1), &book.bank, &book.market, 999, true);
+
+    let accounts = [book.bank.clone(), book.market.clone(), book.feira.clone()];
+    let opening = book.repository.opening(&accounts, day(2032, 2, 1)).unwrap();
+
+    let cents = |pairs: &[(&Account, i64)]| {
+        pairs
+            .iter()
+            .map(|(account, cents)| ((*account).clone(), MonetaryAmount::cents(*cents)))
+            .collect::<std::collections::HashMap<_, _>>()
+    };
+    assert_eq!(
+        opening.realized,
+        cents(&[(&book.bank, -130), (&book.market, 130)])
+    );
+    assert_eq!(
+        opening.planned,
+        cents(&[(&book.bank, -50), (&book.market, 50)])
+    );
+    assert_eq!(
+        book.repository.opening(&[], day(2032, 2, 1)).unwrap(),
+        Default::default()
+    );
+}

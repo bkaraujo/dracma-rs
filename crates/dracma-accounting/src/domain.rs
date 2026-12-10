@@ -5,6 +5,7 @@ mod account_type;
 pub mod installments;
 mod ledger;
 mod settings;
+mod statement;
 #[cfg(test)]
 pub(crate) mod testing;
 mod transaction;
@@ -13,6 +14,8 @@ pub use account::{Account, AccountRebased, AccountRepository, NobodyListens, dep
 pub use account_type::{AccountNature, AccountType, AccountTypeRepository};
 pub use ledger::{LEDGER_ID, LedgerRepository};
 pub use settings::{Setting, SettingsRepository};
+pub use statement::{Opening, Statement};
+pub use statement::{effect as statement_effect, value as statement_value};
 pub use transaction::{
     ANNOTATION_MAX, DESCRIPTION_MAX, ITEM_MIN, Reversal, Transaction, TransactionNature,
     TransactionRepository, TransactionSplit, amount_max,

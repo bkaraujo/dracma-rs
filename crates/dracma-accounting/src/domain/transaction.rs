@@ -422,6 +422,26 @@ pub trait TransactionRepository: Send + Sync {
     /// Falha de infraestrutura.
     fn find(&self, id: &str) -> AccountingResult<Option<Transaction>>;
 
+    /// Os lançamentos com uma perna em uma de `accounts`, com as pernas que contam de `first` a `last` (ambos
+    /// inclusos): pela data da compra, a mais recente primeiro, depois o gravado por último primeiro. Uma compra
+    /// parcelada vem só com as pernas das parcelas do período.
+    ///
+    /// # Errors
+    /// Falha de infraestrutura.
+    fn touching(
+        &self,
+        accounts: &[Account],
+        first: Date,
+        last: Date,
+    ) -> AccountingResult<Vec<Transaction>>;
+
+    /// Somados pelo banco, para cada uma de `accounts` com pernas que contam antes de `day`: o que entrou menos o que
+    /// saiu, dos realizados e dos planejados à parte, numa leitura.
+    ///
+    /// # Errors
+    /// Falha de infraestrutura.
+    fn opening(&self, accounts: &[Account], day: Date) -> AccountingResult<super::Opening>;
+
     /// Toda compra parcelada (mais de uma), inteira, pela data da compra e ordem de gravação, a mais recente primeiro.
     ///
     /// # Errors
