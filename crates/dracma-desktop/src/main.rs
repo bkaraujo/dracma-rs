@@ -2,6 +2,7 @@
 
 mod accounts;
 mod api;
+mod closing;
 mod config;
 mod entry;
 mod font;

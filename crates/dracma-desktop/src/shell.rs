@@ -76,6 +76,8 @@ pub struct Shell {
     right: Widget,
     pub(crate) body: Widget,
     pub(crate) scroller: Widget,
+    /// O cadeado do fechamento de posição, ao lado da marca.
+    pub(crate) lock: crate::closing::Lock,
     picker: Picker,
     dialog: Dialog,
     toast: Toast,
@@ -163,7 +165,9 @@ fn snapshot_mode() -> bool {
 
 /// O worktree de onde o executável veio (`.excluded/worktree/<nome>/…`), ou `None` no checkout principal.
 fn worktree_of(path: &std::path::Path) -> Option<String> {
-    let mut parts = path.components().map(|part| part.as_os_str().to_string_lossy());
+    let mut parts = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy());
     while let Some(part) = parts.next() {
         if part == ".excluded" && parts.next().is_some_and(|next| next == "worktree") {
             return parts.next().map(|name| name.into_owned());
@@ -174,7 +178,9 @@ fn worktree_of(path: &std::path::Path) -> Option<String> {
 
 /// O worktree do executável em execução.
 fn current_worktree() -> Option<String> {
-    std::env::current_exe().ok().and_then(|exe| worktree_of(&exe))
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| worktree_of(&exe))
 }
 
 /// O título da janela: "DRACMA", com o nome do worktree quando o executável é de um (para distinguir as instâncias).
@@ -323,6 +329,8 @@ pub fn build(app: Application, config: &Config) {
             brand.append(icon.valign(Align::Center));
         }
         brand.append(Widget::label("DRACMA").class("dr-brand-name"));
+        let lock = crate::closing::lock_button(weak);
+        brand.append(lock.button);
         sidebar.append(brand);
         let period_label = action(weak, "", |shell| shell.open_picker())
             .flat()
@@ -433,6 +441,7 @@ pub fn build(app: Application, config: &Config) {
             right,
             body,
             scroller,
+            lock,
             picker,
             dialog,
             toast,
@@ -457,6 +466,7 @@ pub fn build(app: Application, config: &Config) {
     poll(&shell, receiver);
     shell.load_times();
     shell.show(screen);
+    shell.load_lock();
     if !snapshot_mode() {
         if crate::prefs::read("window.maximized").as_deref() == Some("1") {
             window.maximize();
@@ -1029,7 +1039,10 @@ mod title_tests {
     fn names_the_worktree_of_the_executable() {
         let exe = Path::new("/r/.excluded/worktree/drc-37/target/debug/dracma-desktop");
         assert_eq!(worktree_of(exe).as_deref(), Some("drc-37"));
-        assert_eq!(worktree_of(Path::new("/r/target/debug/dracma-desktop")), None);
+        assert_eq!(
+            worktree_of(Path::new("/r/target/debug/dracma-desktop")),
+            None
+        );
     }
 }
 

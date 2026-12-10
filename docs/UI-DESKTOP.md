@@ -108,6 +108,17 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 - Cada item é **ícone + nome**, alinhado à esquerda; Configuração fica embaixo, com o seletor de tema.
 - Atalhos: `Alt+1…8` trocam de tela; `Alt+←` / `Alt+→` mudam o mês; `F5` recarrega.
 
+## Fechamento de posição
+
+- **O cadeado fica ao lado da marca**, na barra lateral (`closing.rs`), como o da web entre a marca e o menu. Aberto
+  (`solid::UNLOCK`), discreto; fechado (`solid::LOCK`), destacado (`dr-lock dr-on`) e com o mês (`2026/10`). A dica diz o
+  estado ("Posição aberta. Fechar posição" / "Posição fechada até 2026/10. Mudar ou reabrir"). Lido do servidor ao abrir o app.
+- **Clicar abre a janela** (`GET /api/fechamento`, com o mês do período): título, a explicação do servidor (o impacto) e
+  "Fechar até" (mês e ano). Aberta: "Fechar posição"; fechada: "Mudar fechamento" e "Reabrir posição". Esc não fecha (é
+  formulário); a recusa aparece ao lado do campo.
+- **Aceito:** aviso, o cadeado muda e a tela lê de novo. Até o fim do mês fechado as ações das linhas ficam desabilitadas e a
+  dica traz o motivo do servidor (o `locked` da linha), como a lixeira bloqueada.
+
 ## Cores e temas
 
 - Toda cor vem de uma cor nomeada da paleta (`@accent`, `@danger`, `@info`, `@warn`, `@violet`, `@muted`, …), definida **nos

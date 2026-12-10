@@ -16,6 +16,12 @@ headerbar windowcontrols button { color: @text; background: alpha(@text, 0.08); 
 .dr-sidebar .dr-brand-name { color: @brand; }
 .dr-brand { padding: 12px 10px 14px 10px; }
 .dr-brand-name { font-weight: 700; font-size: 14px; color: @accent; }
+/* O cadeado do fechamento de posição (como `.ledger-lock` da web): aberto e discreto; fechado, destacado e com o mês. */
+.dr-sidebar .dr-lock { border-radius: 999px; padding: 2px 8px; min-height: 0; min-width: 0; border: none; box-shadow: none; background: none; }
+.dr-sidebar .dr-lock label { color: @muted; font-size: 13px; }
+.dr-sidebar .dr-lock:hover, .dr-sidebar .dr-lock.dr-on { background: @soft; }
+.dr-sidebar .dr-lock:hover label, .dr-sidebar .dr-lock.dr-on label { color: @accent; }
+.dr-sidebar .dr-lock.dr-on label { font-weight: 600; }
 .dr-row { padding: 6px 10px; min-height: 0; border-radius: 8px; border: none; box-shadow: none; background: none; color: @text; }
 .dr-row:hover { background: alpha(@accent, 0.08); }
 .dr-row.dr-selected { background: @soft; color: @accent; font-weight: 600; }
