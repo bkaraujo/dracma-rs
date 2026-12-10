@@ -137,7 +137,7 @@ fn field(account: &str, month: u8) -> String {
 }
 
 /// O valor como a tela o digita, sem moeda (`1.234,56`).
-fn plain(amount: MonetaryAmount) -> String {
+pub(crate) fn plain(amount: MonetaryAmount) -> String {
     Formats::new(Locale::current()).fixed(&Value::Str(amount.plain()), 2, true)
 }
 
@@ -228,7 +228,7 @@ fn open(accounts: &AccountUseCase, budgets: &BudgetUseCase, request: &WebRequest
 }
 
 /// Os separadores do idioma da interface.
-fn separators() -> Separators {
+pub(crate) fn separators() -> Separators {
     match Locale::current() {
         Locale::PtBr => Separators::PT_BR,
         Locale::EnUs => Separators::EN_US,

@@ -4,6 +4,7 @@
 mod account;
 mod budget;
 mod layout;
+mod project;
 mod same_origin;
 mod settings;
 pub mod tree;
@@ -11,6 +12,7 @@ pub mod tree;
 pub use account::AccountApi;
 pub use budget::BudgetApi;
 pub use layout::LayoutApi;
+pub use project::ProjectApi;
 pub use same_origin::SameOrigin;
 pub use settings::SettingsApi;
 

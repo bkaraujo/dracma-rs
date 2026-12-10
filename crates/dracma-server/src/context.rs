@@ -1,7 +1,7 @@
 //! A montagem da aplicação: o banco aberto e verificado, os repositórios e casos de uso de cada contexto, e o servidor
 //! web com as rotas da API.
 
-use crate::api::{AccountApi, BudgetApi, LayoutApi, SameOrigin, SettingsApi};
+use crate::api::{AccountApi, BudgetApi, LayoutApi, ProjectApi, SameOrigin, SettingsApi};
 use crate::config::Database;
 use br_commons::persistence::sql::DataSource;
 use br_commons::web::filter::RequestLoggingFilter;
@@ -19,6 +19,11 @@ use dracma_accounting::infra::{
 use dracma_budget::app::{BudgetAccountRebased, BudgetUseCase};
 use dracma_budget::domain::BudgetRepository;
 use dracma_budget::infra::{SqlBudgetRepository, SqlRealizedRepository};
+use dracma_project::app::{ProjectGroupUseCase, ProjectReportUseCase, ProjectUseCase};
+use dracma_project::infra::{
+    SqlProjectGroupRepository, SqlProjectItemRepository, SqlProjectRepository,
+    SqlProjectUsageRepository,
+};
 use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 
@@ -44,6 +49,12 @@ pub struct Dracma {
     pub accounts: AccountUseCase,
     /// O orçamento do ano.
     pub budgets: BudgetUseCase,
+    /// Os projetos e os seus itens.
+    pub projects: ProjectUseCase,
+    /// Os grupos de projetos.
+    pub project_groups: ProjectGroupUseCase,
+    /// O que os projetos usaram.
+    pub project_reports: ProjectReportUseCase,
 }
 
 impl Dracma {
@@ -84,6 +95,8 @@ impl Dracma {
             Arc::clone(&entries),
             Arc::clone(&transactions),
         );
+        let (projects, project_groups, project_reports) =
+            Self::projects(&database, &account_repository, &transactions);
         let budget_repository: Arc<dyn BudgetRepository> =
             Arc::new(SqlBudgetRepository::new(database.clone()));
         let budgets = BudgetUseCase::new(
@@ -112,7 +125,40 @@ impl Dracma {
             settings,
             accounts,
             budgets,
+            projects,
+            project_groups,
+            project_reports,
         })
+    }
+
+    /// O contexto dos projetos: as contas de despesa vêm do plano.
+    fn projects(
+        database: &DataSource,
+        accounts: &Arc<dyn AccountRepository>,
+        transactions: &Arc<dyn Transactions>,
+    ) -> (ProjectUseCase, ProjectGroupUseCase, ProjectReportUseCase) {
+        let projects = Arc::new(SqlProjectRepository::new(database.clone()));
+        let items = Arc::new(SqlProjectItemRepository::new(
+            database.clone(),
+            Arc::clone(accounts),
+        ));
+        let groups = Arc::new(SqlProjectGroupRepository::new(database.clone()));
+        (
+            ProjectUseCase::new(
+                projects.clone(),
+                items.clone(),
+                Arc::clone(accounts),
+                Arc::clone(transactions),
+            ),
+            ProjectGroupUseCase::new(groups.clone(), projects.clone(), Arc::clone(transactions)),
+            ProjectReportUseCase::new(
+                items,
+                Arc::new(SqlProjectUsageRepository::new(database.clone())),
+                projects,
+                groups,
+                Arc::clone(accounts),
+            ),
+        )
     }
 
     /// Os recursos web, na ordem de registro.
@@ -122,6 +168,11 @@ impl Dracma {
             Box::new(SettingsApi::new(self.settings.clone())),
             Box::new(AccountApi::new(self.accounts.clone(), self.ledger.clone())),
             Box::new(BudgetApi::new(self.accounts.clone(), self.budgets.clone())),
+            Box::new(ProjectApi::new(
+                self.projects.clone(),
+                self.project_groups.clone(),
+                self.project_reports.clone(),
+            )),
         ]
     }
 
