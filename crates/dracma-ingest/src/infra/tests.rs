@@ -13,6 +13,7 @@ use crate::domain::{
 use crate::infra::FileDocumentReader;
 use br_commons::business::BusinessError;
 use br_commons::chrono::Date;
+use br_commons::money::MonetaryAmount;
 use br_commons::pdf::PdfPage;
 use dracma_accounting::domain::LedgerRepository;
 use dracma_accounting::infra::SqlLedgerRepository;
@@ -389,4 +390,23 @@ fn another_file_is_the_csv_of_flash_or_nothing() {
     assert_eq!(password, ['\0'; 4], "wiped, though no PDF asked for it");
     assert_eq!(key(reader.read(b"Data;Valor", None)), LAYOUT_KEY);
     assert_eq!(key(reader.read(b"%P", None)), LAYOUT_KEY);
+}
+
+#[test]
+fn a_spreadsheet_is_read_by_the_reader_and_what_is_not_one_is_refused() {
+    use super::layout::sheet_tests::{C, xlsx};
+    let book = xlsx(&[
+        vec![C::T("Data"), C::T("Descrição"), C::T("Valor")],
+        vec![C::T("05/12/2026"), C::T("Padaria"), C::N(-12.34)],
+    ]);
+    let mut password = ['x'];
+    let document = FileDocumentReader.read(&book, Some(&mut password)).unwrap();
+    assert_eq!(password, ['\0']);
+    assert_eq!(document.issuer, Issuer::Sheet);
+    assert_eq!(document.sum(), MonetaryAmount::cents(-1234));
+    let key = |bytes: &[u8]| key(FileDocumentReader.read(bytes, None));
+    assert_eq!(key(&book[..book.len() / 2]), UNREADABLE_KEY);
+    let other = xlsx(&[vec![C::T("A")]]);
+    assert_eq!(key(&other), LAYOUT_KEY);
+    assert_eq!(key(b"PK\x03\x04 nao e zip"), UNREADABLE_KEY);
 }

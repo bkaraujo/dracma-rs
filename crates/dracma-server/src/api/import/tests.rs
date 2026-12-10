@@ -427,7 +427,7 @@ fn a_file_refused_says_why_and_a_statement_without_total_says_so() {
     let (_, refused) = book.upload(&[], "x.pdf", b"%PDF-1.7 quebrado");
     assert_eq!(
         error(&refused, "").as_deref(),
-        Some("O arquivo não é um PDF nem um CSV legível.")
+        Some("O arquivo não é um PDF, uma planilha nem um CSV legível.")
     );
     let pdf = crate::testing::pdf(&[
         "[105,334] Este é o extrato da sua conta corrente BTG Pactual",

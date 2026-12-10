@@ -1,5 +1,5 @@
 //! Os documentos dos bancos lidos para a importação: um PDF vira linhas de células (`br_commons::pdf`), e o primeiro layout
-//! que as conhece lê os movimentos; o CSV da Flash é lido à parte. Cada layout é um leitor próprio, testado num texto feito
+//! que as conhece lê os movimentos; o CSV da Flash e as planilhas (XLS, XLSX) são lidos à parte. Cada layout é um leitor próprio, testado num texto feito
 //! como o de um documento real; um layout que nenhum conhece é recusado, nunca lido por palpite. Sem `regex` (só `std`):
 //! cada padrão do Java é um leitor pequeno aqui.
 
@@ -7,12 +7,16 @@ mod btg;
 mod consolidated;
 mod flash;
 mod santander;
+mod sheet;
 mod sicoob;
 
 pub(crate) use btg::BtgStatement;
 pub(crate) use consolidated::SantanderConsolidated;
 pub(crate) use flash::FlashCsv;
 pub(crate) use santander::SantanderStatement;
+pub(crate) use sheet::SheetStatement;
+#[cfg(test)]
+pub(crate) use sheet::tests as sheet_tests;
 pub(crate) use sicoob::SicoobStatement;
 
 use crate::domain::ParsedDocument;

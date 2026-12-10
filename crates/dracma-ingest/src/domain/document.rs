@@ -23,6 +23,8 @@ pub enum Issuer {
     Santander,
     /// Flash (cartão de benefícios).
     Flash,
+    /// Uma planilha (XLS, XLSX) de banco nenhum em particular.
+    Sheet,
 }
 
 impl Issuer {
@@ -33,6 +35,7 @@ impl Issuer {
             Self::Sicoob => "SICOOB",
             Self::Santander => "SANTANDER",
             Self::Flash => "FLASH",
+            Self::Sheet => "PLANILHA",
         }
     }
 }
@@ -112,7 +115,7 @@ impl ParsedDocument {
     }
 }
 
-/// Lê o documento de um banco: um PDF (com a senha, se pedir) ou um arquivo de valores (CSV).
+/// Lê o documento de um banco: um PDF (com a senha, se pedir) ou um arquivo de valores (CSV) ou uma planilha (XLS, XLSX).
 pub trait DocumentReader: Send + Sync {
     /// Os movimentos de `content`; recusado quando a senha não o abre ([`PASSWORD_KEY`]), quando o layout não é um conhecido
     /// ([`LAYOUT_KEY`]) ou quando não é documento ([`UNREADABLE_KEY`]). A senha é apagada.
