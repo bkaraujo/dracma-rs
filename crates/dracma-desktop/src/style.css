@@ -189,6 +189,9 @@ scrolledwindow scrollbar.vertical slider:hover { background: alpha(@text, 0.55);
 .dr-fact label.dr-t-rest { color: @violet; }
 .dr-trash label { font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 13px; }
 .dr-edit label { font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 13px; }
+.dr-link label { font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 13px; }
+.dr-icon.dr-linked label { color: @accent; }
+.dr-launch { margin: 0 6px 10px 6px; }
 .dr-edit label, .dr-edit:hover label { color: @warn; }
 .dr-edit:disabled label { opacity: 0.4; }
 

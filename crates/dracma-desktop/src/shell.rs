@@ -334,6 +334,13 @@ pub fn build(app: Application, config: &Config) {
         let lock = crate::closing::lock_button(weak);
         brand.append(lock.button);
         sidebar.append(brand);
+        // "Lançar" de qualquer tela (o botão do cabeçalho fixo da web, UI-10, UI-53).
+        sidebar.append(
+            action(weak, "Lançar", |shell| shell.open_new_entry())
+                .class("dr-primary")
+                .class("dr-launch")
+                .tooltip("Novo lançamento"),
+        );
         let period_label = action(weak, "", |shell| shell.open_picker())
             .flat()
             .class("dr-period-label")

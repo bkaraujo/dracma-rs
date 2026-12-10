@@ -9,6 +9,7 @@ mod entry;
 mod font;
 mod installments;
 mod link;
+mod new_entry;
 mod prefs;
 mod projects;
 mod reports;

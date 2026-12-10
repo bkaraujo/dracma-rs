@@ -641,10 +641,11 @@ impl Shell {
         // Associar a projeto: só na leitura (na edição o vínculo seria gravado antes do resto) e com a linha aberta.
         let (link_leg, link_id) = (leg.clone(), entry.id.clone());
         let projects = entry.projects.clone();
-        let link = action(&self.me, "🔗", move |shell| {
+        let link = action(&self.me, solid::LINK.text(), move |shell| {
             shell.open_link(&link_id, &link_leg, &projects);
         })
         .class("dr-icon")
+        .class("dr-link")
         .tooltip(if leg.locked {
             "Mês fechado: a linha não pode mudar"
         } else {
@@ -682,22 +683,71 @@ impl Shell {
         self.show_entry(id, Mode::Reverse, Some(index));
     }
 
-    /// Marca (ou desmarca) uma linha para sair quando salvar.
+    /// Desmarca uma linha marcada para sair; marcar pede confirmação numa janela (como a web), e vale ao salvar.
     fn toggle_leg(&self, index: u32) {
-        let mut state = self.entry_edit.borrow_mut();
-        let removed = if state.removed.remove(&index) {
-            false
-        } else {
-            state.removed.insert(index);
-            true
-        };
-        if let Some(leg) = state.legs.iter().find(|w| w.leg.index == index) {
-            if removed {
-                let _ = leg.row.class("dr-planned");
-            } else {
-                leg.row.remove_class("dr-planned");
+        let text = {
+            let mut state = self.entry_edit.borrow_mut();
+            if state.removed.remove(&index) {
+                if let Some(leg) = state.legs.iter().find(|w| w.leg.index == index) {
+                    leg.row.remove_class("dr-planned");
+                }
+                return;
             }
-        }
+            let Some(entry) = &state.entry else { return };
+            let Some(leg) = entry.legs.iter().find(|leg| leg.index == index) else {
+                return;
+            };
+            let name = |id: &str| {
+                entry
+                    .accounts
+                    .iter()
+                    .find(|o| o.value == id)
+                    .map_or_else(String::new, |o| o.label.clone())
+            };
+            format!(
+                "A linha de \"{}\" para \"{}\", no valor de R$ {}, será excluída quando você salvar.",
+                name(&leg.from_id),
+                name(&leg.to_id),
+                leg.amount
+            )
+        };
+        self.confirm_mark("Excluir linha", &text, move |shell| {
+            let mut state = shell.entry_edit.borrow_mut();
+            state.removed.insert(index);
+            if let Some(leg) = state.legs.iter().find(|w| w.leg.index == index) {
+                let _ = leg.row.class("dr-planned");
+            }
+        });
+    }
+
+    /// A janela que confirma marcar uma linha ou um estorno para sair ao salvar; Esc e "Cancelar" não marcam.
+    fn confirm_mark(&self, title: &str, text: &str, mark: impl Fn(&Shell) + 'static) {
+        let card = Widget::vbox(12).min_width(460);
+        card.append(Widget::label(title).class("dr-dialog-title"));
+        card.append(Widget::label(text).wrap().left());
+        let buttons = Widget::hbox(8).halign(Align::End);
+        buttons.append(
+            action(&self.me, "Cancelar", |shell| shell.close_dialog()).class("dr-secondary"),
+        );
+        buttons.append(
+            action(&self.me, "Excluir", move |shell| {
+                shell.close_dialog();
+                // A tela pode ter mudado por baixo (F5): só marca se o lançamento ainda está aberto.
+                if shell.entry_open() {
+                    mark(shell);
+                }
+            })
+            .class("dr-primary")
+            .class("dr-danger"),
+        );
+        card.append(buttons);
+        self.replace_dialog(card, None);
+        self.cancel_on_escape();
+    }
+
+    /// Os detalhes de um lançamento estão na tela?
+    pub(crate) fn entry_open(&self) -> bool {
+        self.entry_edit.borrow().entry.is_some()
     }
 
     /// Uma linha de estorno, com o ícone de tirar (marca para sair ao salvar) nos modos de edição.
@@ -732,15 +782,27 @@ impl Shell {
         row
     }
 
-    /// Marca (ou desmarca) um estorno para sair quando salvar.
+    /// Desmarca um estorno marcado para sair; marcar pede confirmação numa janela (como a web), e vale ao salvar.
     fn toggle_reversal(&self, position: usize, row: Widget) {
-        let mut state = self.entry_edit.borrow_mut();
-        if state.dropped.remove(&position) {
-            row.remove_class("dr-planned");
-        } else {
-            state.dropped.insert(position);
+        let text = {
+            let mut state = self.entry_edit.borrow_mut();
+            if state.dropped.remove(&position) {
+                row.remove_class("dr-planned");
+                return;
+            }
+            let Some(reversal) = state.entry.as_ref().and_then(|e| e.reversals.get(position))
+            else {
+                return;
+            };
+            format!(
+                "O estorno \"{}\", no valor de {}, será excluído quando você salvar.",
+                reversal.kind, reversal.amount.text
+            )
+        };
+        self.confirm_mark("Excluir estorno", &text, move |shell| {
+            shell.entry_edit.borrow_mut().dropped.insert(position);
             let _ = row.class("dr-planned");
-        }
+        });
     }
 
     /// Os campos que a edição mudou (só eles são enviados), mais as linhas retiradas.
@@ -1024,7 +1086,18 @@ impl Shell {
                     Ok(written) => {
                         shell.close_dialog();
                         shell.toast(written.notice.level, &written.notice.text);
-                        shell.refresh_lines();
+                        // Excluído pelos detalhes: não há mais o que mostrar; volta à tela de origem (como a web vai ao extrato).
+                        let here = shell
+                            .entry_edit
+                            .borrow()
+                            .entry
+                            .as_ref()
+                            .is_some_and(|e| e.id == id);
+                        if here {
+                            shell.leave_entry();
+                        } else {
+                            shell.refresh_lines();
+                        }
                     }
                     Err(WriteError::Refused(errors)) => {
                         let text = errors.values().cloned().collect::<Vec<_>>().join(" ");

@@ -719,6 +719,7 @@ impl Shell {
                     crate::screen::Screen::NetWorth
                 });
             }
+            step if step.starts_with("entry-new") => self.new_entry_snapshot(step),
             "entry" | "entry-delete" | "entry-edit" | "entry-reverse" | "entry-long" | "link"
             | "link-none" => {
                 let delete = step == "entry-delete";

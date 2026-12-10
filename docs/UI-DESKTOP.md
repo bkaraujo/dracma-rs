@@ -22,6 +22,7 @@ botão leva o código do glifo e a classe da fonte (`dr-fa` na barra lateral; `d
 |---|---|---|---|
 | **Excluir** | lixeira (`trash-can`) | `\u{f2ed}` (`solid::TRASH_CAN`) | toda exclusão: linha do extrato, conta, linha e estorno do lançamento |
 | **Editar** | lápis (`pencil`) | `\u{f303}` (`solid::PENCIL`) | Plano de Contas (as tabelas de lançamentos não têm) |
+| **Vincular a projeto** | corrente (`link`) | `\u{f0c1}` (`solid::LINK`) | linha do lançamento (detalhes e novo lançamento); classe `dr-link`, destaque `dr-linked` quando vinculada |
 | Plano de Contas | `sitemap` | `\u{f0e8}` | barra lateral |
 | Extrato | `file-invoice` | `\u{f570}` | barra lateral |
 | Parcelamentos | `credit-card` | `\u{f09d}` | barra lateral |
@@ -172,3 +173,27 @@ variável `DRACMA_SERVER`, `api.server`, `web.port` do `application.yaml`, porta
   desabilitado e diz o porquê.
 - **Grava na hora** (`lineProject{n}` e `lineItem{n}`, os mesmos campos da edição); recusado, o motivo aparece ao lado do campo;
   aceito, o lançamento é lido de novo e a coluna PROJETO mostra o vínculo.
+
+## Novo lançamento
+
+- **"Lançar" na barra lateral**, abaixo da marca, em toda tela (o botão do cabeçalho fixo da web, UI-10/UI-53). Abre a janela
+  `new_entry.rs` (`GET /lancamento/novo`), que grava em `POST /lancamento`.
+- **Janela larga, como a da web:** Data (dd/mm/aaaa, enviada como `aaaa-mm-dd`), Descrição (recebe o foco), as linhas, Observação
+  e "Realizado (desmarque para só planejar)". Cada linha: Vencimento, Parcela, Saída, Valor, Entrada, Item, o vínculo (corrente)
+  e a lixeira. As contas são listas com busca ao digitar.
+- **Cresce sob demanda:** começa com uma linha; "Mais uma linha" acrescenta outra (até o máximo do servidor) e leva o foco a
+  ela; a lixeira tira a linha na hora (o índice deixa de ser enviado; nada foi gravado, então não pede confirmação).
+- **Vínculo da linha:** a corrente troca a janela pela escolha de projeto e item ("Vincular", "Remover vínculo", "Cancelar") e
+  volta ao formulário com o digitado; vinculada, a corrente fica na cor de destaque e a dica diz o projeto e o item.
+- **Botões:** "Mais uma linha" à esquerda; "Cancelar", "Salvar e novo" e "Salvar" à direita. Enter num campo de texto salva.
+  Esc não fecha (formulário).
+- **Recusado:** a janela volta com o digitado e cada erro abaixo do seu campo; os do vínculo, abaixo da linha; o resto, no topo.
+- **Aceito:** aviso, e a tela atrás lê de novo (Extrato, Parcelamentos e relatórios mantêm a rolagem; os detalhes de outro
+  lançamento ficam como estão). "Salvar e novo" reabre limpa, mantendo a data, a conta de saída e o vínculo da primeira linha e o
+  realizado.
+
+## Detalhes do lançamento: linhas e estornos
+
+- **Excluir uma linha ou um estorno pede confirmação** numa janela que diz o que sai ("A linha de … para …, no valor de …, será
+  excluída quando você salvar"); confirmado, a linha fica marcada e sai ao salvar. Tirar a marca não pergunta. Esc cancela.
+- **Excluir o lançamento pelos detalhes** volta à tela de origem (a web vai ao extrato).
