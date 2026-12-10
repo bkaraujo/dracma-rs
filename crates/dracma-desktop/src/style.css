@@ -215,3 +215,12 @@ scrolledwindow scrollbar.vertical slider:hover { background: alpha(@text, 0.55);
 .dr-bar-track { background: alpha(@text, 0.1); border-radius: 4px; min-height: 8px; }
 .dr-bar-fill { background: @accent; border-radius: 4px; min-height: 8px; }
 .dr-bar-fill.dr-bar-over { background: @danger; }
+
+/* Orçamento: o campo de cada mês, sem moldura até o mouse ou o foco; recusado, a borda e o texto em vermelho. */
+.dr-content entry.dr-budget-cell { background: none; border-color: transparent; padding: 2px 4px; font-size: 13px; }
+.dr-content entry.dr-budget-cell:hover { border-color: @line; }
+.dr-content entry.dr-budget-cell:focus-within { border-color: @muted; background: alpha(@text, 0.06); }
+.dr-content entry.dr-budget-cell.dr-invalid { border-color: @danger; color: @danger; }
+.dr-budget-row { padding: 6px 6px; }
+.dr-budget-row label.dr-amount { font-size: 13px; }
+.dr-fact.dr-budget-ref { background: alpha(@accent, 0.14); }

@@ -50,3 +50,8 @@ pub const R_MONTH: i32 = 98;
 pub const R_TOTAL: i32 = 108;
 /// A coluna da média.
 pub const R_AVERAGE: i32 = 100;
+
+// Orçamento: larguras das colunas, em px
+
+/// Cada coluna de mês da grade do orçamento (o campo cabe `1.234,56`).
+pub const B_MONTH: i32 = 84;

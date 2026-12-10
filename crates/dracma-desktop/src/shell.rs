@@ -6,6 +6,7 @@
 
 use crate::accounts::AccountsView;
 use crate::api::{Api, ApiError, Level};
+use crate::budget::BudgetView;
 use crate::config::Config;
 use crate::entry::EntryEdit;
 use crate::reports::ReportsView;
@@ -49,6 +50,7 @@ pub struct Shell {
     pub(crate) highlight_seconds: Cell<u32>,
     pub(crate) accounts: RefCell<AccountsView>,
     pub(crate) reports: RefCell<ReportsView>,
+    pub(crate) budget: RefCell<BudgetView>,
     /// O endereço do projeto mostrado (vazio: o primeiro) e se a conferência visual já abriu a janela pedida.
     pub(crate) projects_address: RefCell<String>,
     pub(crate) projects_snapshot: Cell<bool>,
@@ -417,6 +419,7 @@ pub fn build(app: Application, config: &Config) {
             highlight_seconds: Cell::new(HIGHLIGHT_SECONDS),
             accounts: RefCell::new(AccountsView::default()),
             reports: RefCell::new(ReportsView::default()),
+            budget: RefCell::new(BudgetView::default()),
             projects_address: RefCell::new(String::new()),
             projects_snapshot: Cell::new(false),
             projects_open: RefCell::new(std::collections::HashSet::new()),
@@ -715,6 +718,7 @@ impl Shell {
             Screen::Statement => self.load_statement(),
             Screen::Installments => self.load_installments(),
             Screen::Evolution | Screen::NetWorth => self.load_report(),
+            Screen::Budget => self.load_budget(),
             Screen::Projects => self.load_projects(),
             Screen::Settings => self.settings_page(),
             screen => self.placeholder(screen),

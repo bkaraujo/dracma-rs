@@ -91,6 +91,19 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
   anterior, entradas, saídas, saldo final e as linhas (a mesma tabela do Extrato). Esc e "Fechar" a fecham. Clicar numa linha do
   Patrimônio abre o lançamento; a lixeira exclui (e o relatório é lido de novo).
 
+## Orçamento
+
+- **Uma grade em árvore** (`budget.rs`), a de receitas e despesas da Evolução: conta e um campo por mês nas contas sem subcontas;
+  nas contas-pai, a soma das filhas. Embaixo, fixa, a linha RESULTADO (receita menos despesa por mês); só a grade rola.
+- **Cabeçalho, à direita:** ANO (mudar lê o orçamento dele; o não salvo se perde, como na web), "Copiar realizado de <ano
+  anterior>", "Limpar" e "Salvar". Copiar e Limpar só mexem nos campos; nada grava antes de "Salvar".
+- **Totais do topo:** receitas, despesas e resultado orçados e o resultado realizado no ano anterior (cartão em destaque).
+  Somas, resultado e totais se refazem a cada tecla. Traço (`—`) quando zero; negativo em vermelho, com o sinal.
+- **Campo:** sem moldura até o mouse ou o foco, texto à direita, `0,00` de dica; vazio ou zero não planeja nada.
+- **Salvar** grava a grade inteira. Recusado, os campos fora de forma ficam com borda vermelha e o motivo na dica, e o motivo
+  geral aparece sob a legenda; o digitado não se perde. Aceito, as marcas saem e o aviso do servidor aparece.
+- **Grupos:** receita e despesa abrem na primeira vez; os grupos abertos ficam em `budget-open` no `config.yaml`.
+
 ## Projetos
 
 - **Lista à esquerda, projeto à direita** (`projects.rs`). A lista traz os projetos fora de grupo e, abaixo, cada grupo com o seu
