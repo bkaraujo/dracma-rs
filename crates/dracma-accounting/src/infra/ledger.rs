@@ -116,10 +116,12 @@ mod tests {
     fn the_use_case_closes_in_a_transaction_and_reads_back() {
         let database = database_or_skip!();
         let types = Arc::new(SqlAccountTypeRepository::load(&database).unwrap());
+        let accounts: Arc<dyn crate::domain::AccountRepository> =
+            Arc::new(SqlAccountRepository::new(database.clone(), types));
         let ledger = LedgerUseCase::new(
             Arc::new(SqlLedgerRepository::new(database.clone())),
-            Arc::new(SqlAccountRepository::new(database.clone(), types)),
-            Arc::new(SqlTransactionRepository::new(database.clone())),
+            Arc::clone(&accounts),
+            Arc::new(SqlTransactionRepository::new(database.clone(), accounts)),
             Arc::new(SqlTransactions::new(database.clone())),
         );
         ledger.close(YearMonth::new(2026, 10)).unwrap();

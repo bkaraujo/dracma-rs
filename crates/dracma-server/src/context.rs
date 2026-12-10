@@ -1,13 +1,18 @@
 //! A montagem da aplicação: o banco aberto e verificado, os repositórios e casos de uso de cada contexto, e o servidor
 //! web com as rotas da API.
 
-use crate::api::{AccountApi, BudgetApi, LayoutApi, ProjectApi, SameOrigin, SettingsApi};
+use crate::api::entry::projects::{Entries, NoProjects};
+use crate::api::{
+    AccountApi, BudgetApi, EntryApi, InstallmentsApi, LayoutApi, ProjectApi, SameOrigin,
+    SettingsApi,
+};
 use crate::config::Database;
 use br_commons::persistence::sql::DataSource;
 use br_commons::web::filter::RequestLoggingFilter;
 use br_commons::web::{WebResource, WebServer};
 use dracma_accounting::app::{
-    AccountUseCase, LedgerAccountRules, LedgerUseCase, SettingsUseCase, Transactions,
+    AccountUseCase, LedgerAccountRules, LedgerTransactionRules, LedgerUseCase, SettingsUseCase,
+    TransactionUseCase, Transactions,
 };
 use dracma_accounting::domain::{
     AccountRepository, AccountTypeRepository, LedgerRepository, TransactionRepository,
@@ -55,6 +60,8 @@ pub struct Dracma {
     pub project_groups: ProjectGroupUseCase,
     /// O que os projetos usaram.
     pub project_reports: ProjectReportUseCase,
+    /// Os lançamentos e o seu vínculo com os projetos (DRC-27 liga os projetos).
+    pub entries: Entries,
 }
 
 impl Dracma {
@@ -87,8 +94,10 @@ impl Dracma {
             database.clone(),
             Arc::clone(&account_types),
         ));
-        let entries: Arc<dyn TransactionRepository> =
-            Arc::new(SqlTransactionRepository::new(database.clone()));
+        let entries: Arc<dyn TransactionRepository> = Arc::new(SqlTransactionRepository::new(
+            database.clone(),
+            Arc::clone(&account_repository),
+        ));
         let ledger = LedgerUseCase::new(
             Arc::clone(&ledger_repository),
             Arc::clone(&account_repository),
@@ -103,6 +112,19 @@ impl Dracma {
             Arc::clone(&budget_repository),
             Arc::clone(&account_repository),
             Arc::new(SqlRealizedRepository::new(database.clone())),
+            Arc::clone(&transactions),
+        );
+        let linked = Entries::new(
+            TransactionUseCase::new(
+                Arc::clone(&entries),
+                Arc::clone(&account_repository),
+                Arc::clone(&transactions),
+                Arc::new(LedgerTransactionRules::new(
+                    Arc::clone(&ledger_repository),
+                    Arc::clone(&account_repository),
+                )),
+            ),
+            Arc::new(NoProjects),
             Arc::clone(&transactions),
         );
         // o orçamento segue a exclusão de contas
@@ -128,6 +150,7 @@ impl Dracma {
             projects,
             project_groups,
             project_reports,
+            entries: linked,
         })
     }
 
@@ -172,6 +195,17 @@ impl Dracma {
                 self.projects.clone(),
                 self.project_groups.clone(),
                 self.project_reports.clone(),
+            )),
+            Box::new(EntryApi::new(
+                self.accounts.clone(),
+                self.entries.clone(),
+                self.ledger.clone(),
+            )),
+            Box::new(InstallmentsApi::new(
+                self.entries.transactions.clone(),
+                self.accounts.clone(),
+                self.ledger.clone(),
+                std::sync::Arc::clone(&self.entries.projects),
             )),
         ]
     }

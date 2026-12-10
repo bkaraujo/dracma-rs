@@ -89,6 +89,17 @@ fn format_pattern(pattern: &str, locale: Locale, args: &[Value]) -> String {
             digits.push(d);
         }
         let positional = chars.next_if_eq(&'$').is_some() && !digits.is_empty();
+        // sem `$`, os dígitos lidos são a largura (`%02d`): um zero à frente completa com zeros
+        let mut width = if positional {
+            String::new()
+        } else {
+            std::mem::take(&mut digits)
+        };
+        if positional {
+            while let Some(d) = chars.next_if(char::is_ascii_digit) {
+                width.push(d);
+            }
+        }
         let grouped = chars.next_if_eq(&',').is_some();
         let mut precision = None;
         if chars.next_if_eq(&'.').is_some() {
@@ -112,7 +123,18 @@ fn format_pattern(pattern: &str, locale: Locale, args: &[Value]) -> String {
             }
             Some('%') => result.push('%'),
             Some('n') => result.push('\n'),
-            Some('s' | 'd') => {
+            Some('d') => {
+                let index = if positional {
+                    digits.parse::<usize>().unwrap_or(1).saturating_sub(1)
+                } else {
+                    next += 1;
+                    next - 1
+                };
+                if let Some(value) = args.get(index) {
+                    result.push_str(&integer(&formats, value, &width, grouped));
+                }
+            }
+            Some('s') => {
                 let index = if positional {
                     digits.parse::<usize>().unwrap_or(1).saturating_sub(1)
                 } else {
@@ -126,12 +148,40 @@ fn format_pattern(pattern: &str, locale: Locale, args: &[Value]) -> String {
             Some(other) => {
                 result.push('%');
                 result.push_str(&digits);
+                result.push_str(&width);
                 result.push(other);
             }
             None => result.push('%'),
         }
     }
     result
+}
+
+/// `%d` como no Java: sem separador de milhar, a não ser com `,`; `width` (`02`) completa à esquerda, com zeros se
+/// começa com `0`. Um argumento que não é inteiro sai pelo tipo.
+fn integer(formats: &Formats, value: &Value, width: &str, grouped: bool) -> String {
+    let Value::Int(number) = value else {
+        return formats.argument(value);
+    };
+    let text = if grouped {
+        formats.integer(*number)
+    } else {
+        number.to_string()
+    };
+    let wanted: usize = width.parse().unwrap_or(0);
+    let length = text.chars().count();
+    if length >= wanted {
+        return text;
+    }
+    let pad = wanted - length;
+    if width.starts_with('0') {
+        let (sign, digits) = text
+            .strip_prefix('-')
+            .map_or(("", text.as_str()), |d| ("-", d));
+        format!("{sign}{}{digits}", "0".repeat(pad))
+    } else {
+        format!("{}{text}", " ".repeat(pad))
+    }
 }
 
 #[cfg(test)]
@@ -202,6 +252,29 @@ mod tests {
                 &[decimal("-1234.56"), Value::Int(7)]
             ),
             "-1234,6|7"
+        );
+    }
+
+    #[test]
+    fn integers_are_not_grouped_and_take_a_width_as_in_java() {
+        register(
+            "fmtint.",
+            Source {
+                pt_br: "fmtint.closed=Fechada até %d/%02d\nfmtint.count=%,d itens",
+                en_us: "",
+            },
+        );
+        assert_eq!(
+            of_in(
+                "fmtint.closed",
+                Locale::PtBr,
+                &[Value::Int(2026), Value::Int(9)]
+            ),
+            "Fechada até 2026/09"
+        );
+        assert_eq!(
+            of_in("fmtint.count", Locale::PtBr, &[Value::Int(1500)]),
+            "1.500 itens"
         );
     }
 }

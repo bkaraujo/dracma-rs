@@ -294,7 +294,10 @@ mod tests {
                 database.clone(),
                 Arc::clone(&types),
             ));
-            let entries = Arc::new(SqlTransactionRepository::new(database.clone()));
+            let entries = Arc::new(SqlTransactionRepository::new(
+                database.clone(),
+                Arc::clone(&repository),
+            ));
             let stored: Arc<dyn BudgetRepository> =
                 Arc::new(SqlBudgetRepository::new(database.clone()));
             let accounts = AccountUseCase::new(

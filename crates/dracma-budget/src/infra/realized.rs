@@ -125,7 +125,10 @@ pub(crate) mod tests {
             database.clone(),
             Arc::clone(&types),
         ));
-        let entries = Arc::new(SqlTransactionRepository::new(database.clone()));
+        let entries = Arc::new(SqlTransactionRepository::new(
+            database.clone(),
+            Arc::clone(&repository),
+        ));
         let accounts = AccountUseCase::new(
             Arc::clone(&repository),
             types,

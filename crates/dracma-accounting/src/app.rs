@@ -3,6 +3,7 @@
 mod account;
 mod ledger;
 mod settings;
+mod transaction;
 mod transactions;
 
 pub use account::{
@@ -13,4 +14,9 @@ pub use account::{
 };
 pub use ledger::{LedgerUseCase, ROOT_NOT_INACTIVABLE_KEY};
 pub use settings::{MAX_SECONDS, MIN_SECONDS, SettingsUseCase};
+pub use transaction::{
+    InstallmentPlan, InstallmentUpdateSpec, ItemRefund, LedgerTransactionRules,
+    TransactionCreateSpec, TransactionReverseSpec, TransactionRules, TransactionUpdateSpec,
+    TransactionUseCase,
+};
 pub use transactions::{Transactions, in_transaction};

@@ -269,9 +269,10 @@ mod tests {
         let error = BusinessError::business_rule("business.test.stock", args!["café", 1500]);
         assert_eq!(
             error.render(Locale::PtBr),
-            "Estoque de café: 1.500 unidades"
+            "Estoque de café: 1500 unidades",
+            "`%d` sem `,` não agrupa, como no Java"
         );
-        assert_eq!(error.render(Locale::EnUs), "Stock of café: 1,500 units");
+        assert_eq!(error.render(Locale::EnUs), "Stock of café: 1500 units");
         let unknown = BusinessError::not_found("business.test.nope", args![]);
         assert_eq!(unknown.render(Locale::PtBr), "business.test.nope");
     }

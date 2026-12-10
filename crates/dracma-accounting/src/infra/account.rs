@@ -303,8 +303,10 @@ mod tests {
                 database.clone(),
                 Arc::clone(&types),
             ));
-            let entries: Arc<dyn TransactionRepository> =
-                Arc::new(SqlTransactionRepository::new(database.clone()));
+            let entries: Arc<dyn TransactionRepository> = Arc::new(SqlTransactionRepository::new(
+                database.clone(),
+                Arc::clone(&repository),
+            ));
             let ledger_repository: Arc<dyn LedgerRepository> =
                 Arc::new(SqlLedgerRepository::new(database.clone()));
             let transactions = Arc::new(SqlTransactions::new(database.clone()));

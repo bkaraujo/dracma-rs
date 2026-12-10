@@ -3,7 +3,11 @@
 
 mod account;
 mod budget;
+pub mod entry;
+mod installments;
 mod layout;
+pub mod lines;
+pub mod money;
 mod project;
 mod same_origin;
 mod settings;
@@ -11,6 +15,8 @@ pub mod tree;
 
 pub use account::AccountApi;
 pub use budget::BudgetApi;
+pub use entry::EntryApi;
+pub use installments::InstallmentsApi;
 pub use layout::LayoutApi;
 pub use project::ProjectApi;
 pub use same_origin::SameOrigin;

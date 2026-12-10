@@ -2,15 +2,21 @@
 
 mod account;
 mod account_type;
+pub mod installments;
 mod ledger;
 mod settings;
+#[cfg(test)]
+pub(crate) mod testing;
 mod transaction;
 
 pub use account::{Account, AccountRebased, AccountRepository, NobodyListens, depth_first};
 pub use account_type::{AccountNature, AccountType, AccountTypeRepository};
 pub use ledger::{LEDGER_ID, LedgerRepository};
 pub use settings::{Setting, SettingsRepository};
-pub use transaction::TransactionRepository;
+pub use transaction::{
+    ANNOTATION_MAX, DESCRIPTION_MAX, ITEM_MIN, Reversal, Transaction, TransactionNature,
+    TransactionRepository, TransactionSplit, amount_max,
+};
 
 use br_commons::business::BusinessError;
 

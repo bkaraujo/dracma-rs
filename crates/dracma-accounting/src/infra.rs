@@ -70,3 +70,6 @@ pub(crate) fn ids<'a>(accounts: impl IntoIterator<Item = &'a str>) -> Vec<Value>
 
 #[cfg(test)]
 pub(crate) mod testing;
+
+#[cfg(test)]
+mod transaction_tests;
