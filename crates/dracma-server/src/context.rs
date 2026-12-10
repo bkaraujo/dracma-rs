@@ -1,7 +1,7 @@
 //! A montagem da aplicação: o banco aberto e verificado, os repositórios e casos de uso de cada contexto, e o servidor
 //! web com as rotas da API.
 
-use crate::api::entry::projects::{Entries, NoProjects};
+use crate::api::entry::projects::{Entries, ProjectEntries};
 use crate::api::{
     AccountApi, BudgetApi, EntryApi, EntryImportConfirmation, ImportApi, InstallmentsApi,
     LayoutApi, ProjectApi, RuleApi, SameOrigin, SettingsApi, StatementApi,
@@ -66,7 +66,7 @@ pub struct Dracma {
     pub project_groups: ProjectGroupUseCase,
     /// O que os projetos usaram.
     pub project_reports: ProjectReportUseCase,
-    /// Os lançamentos e o seu vínculo com os projetos (DRC-27 liga os projetos).
+    /// Os lançamentos e o seu vínculo com os projetos.
     pub entries: Entries,
     /// O extrato das contas.
     pub statements: StatementUseCase,
@@ -118,8 +118,12 @@ impl Dracma {
             Arc::clone(&entries),
             Arc::clone(&transactions),
         );
-        let (projects, project_groups, project_reports) =
-            Self::projects(&database, &account_repository, &transactions);
+        let (projects, project_groups, project_reports) = Self::projects(
+            &database,
+            &account_repository,
+            &ledger_repository,
+            &transactions,
+        );
         let budget_repository: Arc<dyn BudgetRepository> =
             Arc::new(SqlBudgetRepository::new(database.clone()));
         let budgets = BudgetUseCase::new(
@@ -138,7 +142,7 @@ impl Dracma {
                     Arc::clone(&account_repository),
                 )),
             ),
-            Arc::new(NoProjects),
+            Arc::new(ProjectEntries::new(projects.clone())),
             Arc::clone(&transactions),
         );
         let statements =
@@ -221,6 +225,7 @@ impl Dracma {
     fn projects(
         database: &DataSource,
         accounts: &Arc<dyn AccountRepository>,
+        ledger: &Arc<dyn LedgerRepository>,
         transactions: &Arc<dyn Transactions>,
     ) -> (ProjectUseCase, ProjectGroupUseCase, ProjectReportUseCase) {
         let projects = Arc::new(SqlProjectRepository::new(database.clone()));
@@ -234,6 +239,7 @@ impl Dracma {
                 projects.clone(),
                 items.clone(),
                 Arc::clone(accounts),
+                Arc::clone(ledger),
                 Arc::clone(transactions),
             ),
             ProjectGroupUseCase::new(groups.clone(), projects.clone(), Arc::clone(transactions)),

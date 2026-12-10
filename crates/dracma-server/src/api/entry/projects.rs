@@ -1,15 +1,17 @@
-//! O ponto de extensão do lançamento para os projetos (o vínculo `lineProject`/`lineItem` de uma linha, DRC-27) e o
-//! caso de uso do lançamento (`EntryUseCase` do Java): o lançamento primeiro, depois as suas pernas nos projetos, numa
-//! transação de banco: a recusa de qualquer um desfaz os dois. Enquanto nenhum contexto de projetos se liga,
-//! [`NoProjects`]: nenhum projeto se oferece, nenhuma perna está num, e um vínculo enviado é recusado como inválido.
+//! O ponto de extensão do lançamento para os projetos (o vínculo `lineProject`/`lineItem` de uma linha) e o caso de uso
+//! do lançamento (`EntryUseCase` do Java): o lançamento primeiro, depois as suas pernas nos projetos, numa transação de
+//! banco: a recusa de qualquer um desfaz os dois. [`ProjectEntries`] liga o contexto dos projetos.
 
 use super::super::Choice;
 use super::super::lines::Owner;
+use super::super::tree;
 use dracma_accounting::app::{
     TransactionCreateSpec, TransactionReverseSpec, TransactionUpdateSpec, TransactionUseCase,
     Transactions, in_transaction,
 };
 use dracma_accounting::domain::{AccountingResult, Transaction};
+use dracma_project::app::ProjectUseCase;
+use dracma_project::domain::{self as project, Project};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -59,16 +61,17 @@ pub trait EntryProjects: Send + Sync {
     /// Falha de infraestrutura.
     fn owners(&self, transactions: &[&Transaction]) -> AccountingResult<HashMap<String, Owner>>;
 
-    /// As pernas de `written` nos projetos de `links` (pelo id da perna); `before`, os itens como gravados antes de
-    /// uma alteração.
+    /// As pernas de `written` nos projetos de `links` (pelo id da perna); `before`, numa alteração, o lançamento como
+    /// estava antes e os itens das suas pernas, lidos antes da regravação.
     ///
     /// # Errors
-    /// A recusa (as chaves de `EntryRules::LINK_RULES`, com a perna no primeiro argumento), ou falha de infraestrutura.
+    /// A recusa (as chaves de `EntryRules::LINK_RULES`, com a perna no primeiro argumento; o mês fechado), ou falha de
+    /// infraestrutura.
     fn link(
         &self,
         written: &Transaction,
         links: &HashMap<String, ItemLink>,
-        before: &HashMap<String, LegItem>,
+        before: Option<(&Transaction, &HashMap<String, LegItem>)>,
     ) -> AccountingResult<()>;
 
     /// Os projetos seguem os estornos de `written`.
@@ -78,46 +81,149 @@ pub trait EntryProjects: Send + Sync {
     fn follow(&self, written: &Transaction) -> AccountingResult<()>;
 }
 
-/// Nenhum projeto.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoProjects;
+/// Os projetos do contexto dos projetos (`EntryRules.lineProjects` e `ProjectUseCase` do Java). Uma falha de leitura
+/// nas perguntas sem `Result` é tomada como nenhum projeto ou item.
+#[derive(Clone)]
+pub struct ProjectEntries {
+    projects: ProjectUseCase,
+}
 
-impl EntryProjects for NoProjects {
+impl ProjectEntries {
+    /// Sobre os projetos.
+    pub fn new(projects: ProjectUseCase) -> Self {
+        Self { projects }
+    }
+
+    fn found(&self, project: &str) -> Option<Project> {
+        self.projects.find(project).ok().flatten()
+    }
+}
+
+/// Os vínculos da tela como os do contexto dos projetos.
+fn domain(links: &HashMap<String, ItemLink>) -> HashMap<String, project::ItemLink> {
+    links
+        .iter()
+        .map(|(leg, link)| {
+            (
+                leg.clone(),
+                project::ItemLink {
+                    project: link.project.clone(),
+                    item: link.item.clone(),
+                    fresh: link.fresh,
+                },
+            )
+        })
+        .collect()
+}
+
+impl EntryProjects for ProjectEntries {
     fn choices(&self) -> Vec<Choice> {
-        Vec::new()
+        self.projects
+            .projects()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|project| Choice {
+                value: project.id,
+                label: project.name,
+            })
+            .collect()
     }
 
-    fn items(&self, _: &str) -> Option<Vec<Choice>> {
-        None
+    /// Cada item pela descrição e a conta (`Cimento · Material`).
+    fn items(&self, project: &str) -> Option<Vec<Choice>> {
+        let project = self.found(project)?;
+        Some(
+            self.projects
+                .items(&project)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|item| Choice {
+                    label: format!("{} · {}", item.description, tree::label(&item.account)),
+                    value: item.id,
+                })
+                .collect(),
+        )
     }
 
-    fn label(&self, _: &str, _: &str) -> String {
-        String::new()
+    fn label(&self, project: &str, item: &str) -> String {
+        let Some(found) = self.found(project) else {
+            return String::new();
+        };
+        let mut parts = vec![found.name.clone()];
+        parts.extend(
+            self.projects
+                .items(&found)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|each| each.id == item)
+                .map(|each| each.description),
+        );
+        parts.join(" · ")
     }
 
-    fn project_of(&self, _: &str) -> Option<String> {
-        None
+    fn project_of(&self, item: &str) -> Option<String> {
+        self.projects
+            .item(item)
+            .ok()
+            .flatten()
+            .map(|found| found.project.id)
     }
 
-    fn items_of(&self, _: &Transaction) -> AccountingResult<HashMap<String, LegItem>> {
-        Ok(HashMap::new())
+    fn items_of(&self, transaction: &Transaction) -> AccountingResult<HashMap<String, LegItem>> {
+        Ok(self
+            .projects
+            .items_on(transaction)?
+            .into_iter()
+            .map(|(leg, item)| {
+                (
+                    leg,
+                    LegItem {
+                        project: item.project.id,
+                        item: item.id,
+                    },
+                )
+            })
+            .collect())
     }
 
-    fn owners(&self, _: &[&Transaction]) -> AccountingResult<HashMap<String, Owner>> {
-        Ok(HashMap::new())
+    fn owners(&self, transactions: &[&Transaction]) -> AccountingResult<HashMap<String, Owner>> {
+        Ok(self
+            .projects
+            .of(transactions)?
+            .into_iter()
+            .map(|(transaction, project)| {
+                (
+                    transaction,
+                    Owner {
+                        id: project.id,
+                        name: project.name,
+                    },
+                )
+            })
+            .collect())
     }
 
     fn link(
         &self,
-        _: &Transaction,
-        _: &HashMap<String, ItemLink>,
-        _: &HashMap<String, LegItem>,
+        written: &Transaction,
+        links: &HashMap<String, ItemLink>,
+        before: Option<(&Transaction, &HashMap<String, LegItem>)>,
     ) -> AccountingResult<()> {
-        Ok(())
+        let links = domain(links);
+        match before {
+            None => self.projects.link(written, &links),
+            Some((stored, items)) => {
+                let items = items
+                    .iter()
+                    .map(|(leg, item)| (leg.clone(), item.item.clone()))
+                    .collect();
+                self.projects.relink(written, &links, stored, &items)
+            }
+        }
     }
 
-    fn follow(&self, _: &Transaction) -> AccountingResult<()> {
-        Ok(())
+    fn follow(&self, written: &Transaction) -> AccountingResult<()> {
+        self.projects.follow(written)
     }
 }
 
@@ -156,7 +262,7 @@ impl Entries {
     ) -> AccountingResult<Transaction> {
         in_transaction(self.database.as_ref(), || {
             let written = self.transactions.create(spec)?;
-            self.projects.link(&written, links, &HashMap::new())?;
+            self.projects.link(&written, links, None)?;
             Ok(written)
         })
     }
@@ -177,7 +283,8 @@ impl Entries {
                 .unwrap_or_else(|| spec.original.clone());
             let before = self.projects.items_of(&stored)?;
             let written = self.transactions.update(spec)?;
-            self.projects.link(&written, links, &before)?;
+            self.projects
+                .link(&written, links, Some((&stored, &before)))?;
             Ok(written)
         })
     }

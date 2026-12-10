@@ -5,13 +5,18 @@
 //! lançamentos; aqui só se desliga.
 
 use crate::domain::{
-    Project, ProjectItem, ProjectItemRepository, ProjectRepository, ProjectResult, uuid,
+    ItemLink, Project, ProjectItem, ProjectItemRepository, ProjectRepository, ProjectResult,
+    entry_item, uuid,
 };
 use br_commons::args;
 use br_commons::business::BusinessError;
+use br_commons::chrono::Date;
 use br_commons::money::MonetaryAmount;
 use dracma_accounting::app::{Transactions, in_transaction};
-use dracma_accounting::domain::{Account, AccountRepository};
+use dracma_accounting::domain::{
+    Account, AccountRepository, LedgerRepository, Transaction, TransactionSplit,
+};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 const NAME_REQUIRED_KEY: &str = "project.name.required";
@@ -24,6 +29,14 @@ const ITEM_ACCOUNT_KEY: &str = "project.item.account.invalid";
 const ITEM_EXPECTED_KEY: &str = "project.item.expected.invalid";
 /// A recusa de um item que não existe mais, com o seu id.
 pub const ITEM_NOT_FOUND_KEY: &str = "project.item.not_found";
+/// A recusa de uma perna num projeto sem item, com a posição da perna.
+pub const ITEM_REQUIRED_KEY: &str = "transaction.item.required";
+/// A recusa de uma perna num item que não é do projeto, com a posição da perna.
+pub const ITEM_PROJECT_KEY: &str = "transaction.item.project";
+const CLOSED_KEY: &str = "ledger.closed";
+
+/// Uma linha de pernas que vai num item novo: o projeto e o memo.
+type Line = (String, Option<String>);
 
 /// Os projetos e os seus itens (`ProjectUseCase`).
 #[derive(Clone)]
@@ -31,21 +44,24 @@ pub struct ProjectUseCase {
     projects: Arc<dyn ProjectRepository>,
     items: Arc<dyn ProjectItemRepository>,
     accounts: Arc<dyn AccountRepository>,
+    ledger: Arc<dyn LedgerRepository>,
     transactions: Arc<dyn Transactions>,
 }
 
 impl ProjectUseCase {
-    /// Sobre os repositórios e a porta de transação.
+    /// Sobre os repositórios (o livro dá o mês fechado) e a porta de transação.
     pub fn new(
         projects: Arc<dyn ProjectRepository>,
         items: Arc<dyn ProjectItemRepository>,
         accounts: Arc<dyn AccountRepository>,
+        ledger: Arc<dyn LedgerRepository>,
         transactions: Arc<dyn Transactions>,
     ) -> Self {
         Self {
             projects,
             items,
             accounts,
+            ledger,
             transactions,
         }
     }
@@ -201,6 +217,159 @@ impl ProjectUseCase {
         self.accounts.expenses()
     }
 
+    /// O projeto de cada um de `transactions` que pertence a um, pelo id do lançamento.
+    ///
+    /// # Errors
+    /// Falha de infraestrutura.
+    pub fn of(&self, transactions: &[&Transaction]) -> ProjectResult<HashMap<String, Project>> {
+        let ids: Vec<&str> = transactions.iter().map(|each| each.id.as_str()).collect();
+        self.projects.of(&ids)
+    }
+
+    /// O item em que cada perna de `transaction` num está, pelo id da perna.
+    ///
+    /// # Errors
+    /// Falha de infraestrutura.
+    pub fn items_on(
+        &self,
+        transaction: &Transaction,
+    ) -> ProjectResult<HashMap<String, ProjectItem>> {
+        self.items.on(&transaction.id)
+    }
+
+    /// As pernas de `transaction` nos projetos de `links` (pelo id da perna; as outras, em nenhum). Cada perna ligada
+    /// deve estar num projeto ainda gravado, num item dele ou num novo; senão o projeto não é encontrado, ou o item é
+    /// recusado, com a posição da perna. As que vão num item novo fazem um por linha, as do mesmo projeto e memo,
+    /// chamado pelo memo (ou pela descrição, ou pelo nome) e gravado; recusado quando a linha não moveu despesa, com a
+    /// posição da sua primeira perna. Os estornos e devoluções seguem o item da perna que devolvem.
+    ///
+    /// # Errors
+    /// `NotFound` do projeto; `BusinessRule` [`ITEM_REQUIRED_KEY`], [`ITEM_PROJECT_KEY`] ou
+    /// [`crate::domain::NO_EXPENSE_KEY`] com a posição da perna; falha de infraestrutura.
+    pub fn link(
+        &self,
+        transaction: &Transaction,
+        links: &HashMap<String, ItemLink>,
+    ) -> ProjectResult<()> {
+        in_transaction(self.transactions.as_ref(), || {
+            let legs = &transaction.splits;
+            let mut on: HashMap<String, ProjectItem> = HashMap::new();
+            let mut lines: Vec<(Line, Vec<usize>)> = Vec::new();
+            for (index, leg) in legs.iter().enumerate() {
+                let Some(link) = links.get(&leg.id) else {
+                    continue;
+                };
+                let Some(project) = self.projects.find(&link.project)? else {
+                    return Err(BusinessError::not_found(
+                        Project::NOT_FOUND_KEY,
+                        args![link.project.as_str()],
+                    ));
+                };
+                if link.fresh {
+                    let key = (project.id.clone(), leg.memo.clone());
+                    match lines.iter_mut().find(|(existing, _)| *existing == key) {
+                        Some((_, line)) => line.push(index),
+                        None => lines.push((key, vec![index])),
+                    }
+                    continue;
+                }
+                let position = count(index);
+                let Some(item) = &link.item else {
+                    return Err(BusinessError::business_rule(
+                        ITEM_REQUIRED_KEY,
+                        args![position],
+                    ));
+                };
+                let stored = self
+                    .items
+                    .find(item)?
+                    .filter(|found| found.project == project);
+                let Some(stored) = stored else {
+                    return Err(BusinessError::business_rule(
+                        ITEM_PROJECT_KEY,
+                        args![position],
+                    ));
+                };
+                on.insert(leg.id.clone(), stored);
+            }
+            if !lines.is_empty() {
+                let categories = self.accounts.expenses()?;
+                for ((project, _), line) in &lines {
+                    let first = &legs[line[0]];
+                    let project = Project::new(project.clone(), String::new());
+                    let project = stored(self.projects.as_ref(), &project)?;
+                    let text = first
+                        .memo
+                        .clone()
+                        .or_else(|| transaction.description.clone())
+                        .unwrap_or_else(|| transaction.name.clone());
+                    let of_line: Vec<&TransactionSplit> =
+                        line.iter().map(|index| &legs[*index]).collect();
+                    let built =
+                        entry_item(&categories, &project, &of_line, &text).map_err(|refusal| {
+                            BusinessError::business_rule(refusal.key(), args![count(line[0])])
+                        })?;
+                    let stored = self.items.insert(&built)?;
+                    for index in line {
+                        on.insert(legs[*index].id.clone(), stored.clone());
+                    }
+                }
+            }
+            self.items
+                .link(&transaction.id, &followed(transaction, &on))
+        })
+    }
+
+    /// [`Self::link`] numa alteração: `stored`, o lançamento como estava, nos itens `before` (o id do item de cada
+    /// perna). Com um mês fechado, o que as pernas até o fim dele movem em cada item não pode mudar.
+    ///
+    /// # Errors
+    /// As recusas de [`Self::link`]; `BusinessRule` `ledger.closed` com o ano e o mês; falha de infraestrutura.
+    pub fn relink(
+        &self,
+        transaction: &Transaction,
+        links: &HashMap<String, ItemLink>,
+        stored: &Transaction,
+        before: &HashMap<String, String>,
+    ) -> ProjectResult<()> {
+        in_transaction(self.transactions.as_ref(), || {
+            self.link(transaction, links)?;
+            let Some(closed) = self.ledger.closed_period()? else {
+                return Ok(());
+            };
+            let end = closed.last_day();
+            let after: HashMap<String, String> = self
+                .items
+                .on(&transaction.id)?
+                .into_iter()
+                .map(|(leg, item)| (leg, item.id))
+                .collect();
+            if on_items(stored, before, end) == on_items(transaction, &after, end) {
+                return Ok(());
+            }
+            Err(BusinessError::business_rule(
+                CLOSED_KEY,
+                args![closed.year(), closed.month()],
+            ))
+        })
+    }
+
+    /// Os itens das pernas da compra de `transaction` ficam, e cada estorno e devolução vai no item da perna que devolve.
+    ///
+    /// # Errors
+    /// Falha de infraestrutura.
+    pub fn follow(&self, transaction: &Transaction) -> ProjectResult<()> {
+        let purchased: Vec<&str> = transaction
+            .purchased()
+            .iter()
+            .map(|leg| leg.id.as_str())
+            .collect();
+        let mut on = self.items.on(&transaction.id)?;
+        on.retain(|leg, _| purchased.contains(&leg.as_str()));
+        self.items
+            .link(&transaction.id, &followed(transaction, &on))
+    }
+
     fn stored_item(&self, item: &ProjectItem) -> ProjectResult<ProjectItem> {
         self.items
             .find(&item.id)?
@@ -273,6 +442,56 @@ pub(super) fn stored(
     projects
         .find(&project.id)?
         .ok_or_else(|| BusinessError::not_found(Project::NOT_FOUND_KEY, args![project.id.as_str()]))
+}
+
+/// `on`, os itens das pernas da compra, com cada estorno e devolução no item da perna que devolve: a de mesma conta e
+/// memo, e da mesma parcela quando tem uma.
+fn followed(
+    transaction: &Transaction,
+    on: &HashMap<String, ProjectItem>,
+) -> HashMap<String, ProjectItem> {
+    let mut all = on.clone();
+    let purchased = transaction.purchased();
+    for reversal in transaction.reversals() {
+        let item = purchased
+            .iter()
+            .filter(|leg| {
+                leg.account == reversal.account
+                    && leg.memo == reversal.memo
+                    && (reversal.installment.is_none() || leg.installment == reversal.installment)
+            })
+            .find_map(|leg| on.get(&leg.id));
+        if let Some(item) = item {
+            all.insert(reversal.id.clone(), item.clone());
+        }
+    }
+    all
+}
+
+/// O que as pernas de `transaction` que contam até `end` movem em cada item (`on`, o id do item pelo id da perna), as
+/// da mesma parcela, direção, conta e dia somadas numa.
+fn on_items(
+    transaction: &Transaction,
+    on: &HashMap<String, String>,
+    end: Date,
+) -> HashMap<String, i128> {
+    let mut moved: HashMap<String, i128> = HashMap::new();
+    for leg in &transaction.splits {
+        let day = transaction.effective(leg);
+        if day > end {
+            continue;
+        }
+        let key = format!(
+            "{:?} {} {} {} {}",
+            leg.installment,
+            leg.nature.code(),
+            leg.account.id,
+            day,
+            on.get(&leg.id).map(String::as_str).unwrap_or_default()
+        );
+        *moved.entry(key).or_default() += leg.amount.minor();
+    }
+    moved
 }
 
 /// Se dois nomes são o mesmo sem diferença de caixa (`equalsIgnoreCase`).

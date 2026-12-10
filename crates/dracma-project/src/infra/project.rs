@@ -2,10 +2,12 @@
 //! projeto quando está num item dele (`transaction_split.cod_item`); remover o projeto remove os itens pelas chaves
 //! estrangeiras, e as pernas neles saem dele (`on delete set null`). Toda escrita roda na transação de quem chama.
 
+use super::item::placeholders;
 use super::{infrastructure, now};
 use crate::domain::{Project, ProjectRepository, ProjectResult};
-use br_commons::persistence::sql::{DataSource, Row, SqlResult};
+use br_commons::persistence::sql::{DataSource, Row, SqlResult, Value};
 use dracma_accounting::domain::LEDGER_ID;
+use std::collections::HashMap;
 
 /// Os projetos no PostgreSQL.
 #[derive(Clone)]
@@ -19,11 +21,7 @@ impl SqlProjectRepository {
         Self { database }
     }
 
-    fn select(
-        &self,
-        sql: &str,
-        params: &[br_commons::persistence::sql::Value],
-    ) -> ProjectResult<Vec<Project>> {
+    fn select(&self, sql: &str, params: &[Value]) -> ProjectResult<Vec<Project>> {
         let rows = self.database.query(sql, params).map_err(infrastructure)?;
         rows.iter()
             .map(map)
@@ -106,5 +104,33 @@ impl ProjectRepository for SqlProjectRepository {
             )
             .map_err(infrastructure)?;
         rows[0].get_at(0).map_err(infrastructure)
+    }
+
+    fn of(&self, transactions: &[&str]) -> ProjectResult<HashMap<String, Project>> {
+        if transactions.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let params: Vec<Value> = transactions.iter().map(|id| (*id).into()).collect();
+        let rows = self
+            .database
+            .query(
+                &format!(
+                    "select s.cod_transaction, p.id_project, p.txt_name from transaction_split s \
+                     join project_item item on item.id_item = s.cod_item \
+                     join project p on p.id_project = item.cod_project \
+                     where s.cod_transaction in ({}) order by s.cod_transaction, s.num_split",
+                    placeholders(1, transactions.len())
+                ),
+                &params,
+            )
+            .map_err(infrastructure)?;
+        let mut owners = HashMap::new();
+        for row in &rows {
+            let transaction: String = row.get("cod_transaction").map_err(infrastructure)?;
+            if let std::collections::hash_map::Entry::Vacant(owner) = owners.entry(transaction) {
+                owner.insert(map(row).map_err(infrastructure)?);
+            }
+        }
+        Ok(owners)
     }
 }

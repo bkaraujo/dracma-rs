@@ -2,6 +2,7 @@
 //! um projeto no máximo, por um item dele, e o lançamento não sabe disso.
 
 use super::ProjectResult;
+use std::collections::HashMap;
 
 /// Um projeto.
 #[derive(Debug, Clone)]
@@ -72,4 +73,11 @@ pub trait ProjectRepository: Send + Sync {
     /// # Errors
     /// Falha de infraestrutura.
     fn transactions(&self, project: &Project) -> ProjectResult<i64>;
+
+    /// O projeto da primeira perna (pela posição) num item de um, de cada um dos lançamentos `transactions`, pelo id
+    /// do lançamento; numa leitura só.
+    ///
+    /// # Errors
+    /// Falha de infraestrutura.
+    fn of(&self, transactions: &[&str]) -> ProjectResult<HashMap<String, Project>>;
 }

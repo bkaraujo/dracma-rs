@@ -1,5 +1,5 @@
-//! O lançamento e os parcelamentos pela API (`EntryApiTest`, `EntryRulesApiTest`, `EntryDetailsApiTest` e
-//! `InstallmentsApiTest` do Java), sem os testes do vínculo com projetos (DRC-27).
+//! O lançamento e os parcelamentos pela API (`EntryApiTest`, `EntryRulesApiTest`, `EntryDetailsApiTest`,
+//! `EntryProjectItemApiTest` e `InstallmentsApiTest` do Java).
 
 use crate::context::Dracma;
 use crate::testing::dracma;
@@ -11,6 +11,7 @@ use dracma_accounting::app::{InstallmentPlan, TransactionCreateSpec};
 use dracma_accounting::domain::{
     Account, Reversal, Transaction, TransactionNature, TransactionSplit,
 };
+use dracma_project::domain::Project;
 
 const GONE: &str = "O item não existe mais.";
 
@@ -384,7 +385,7 @@ fn an_entry_refused_answers_each_error_by_its_field() {
 }
 
 #[test]
-fn a_project_sent_without_projects_is_invalid() {
+fn an_unknown_project_is_invalid() {
     let book = book!();
     let mut fields = entry("Pão", &book.bank.id, &book.market.id, "1,00");
     fields.push(("lineProject0", "00000000-0000-0000-0000-000000000001"));
@@ -959,4 +960,402 @@ fn a_purchase_up_to_the_month_closed_still_changes_in_a_month_after_it() {
         text(&list(&book.month("202611"), "lines")[0], "actions"),
         "edit"
     );
+}
+
+// ------------------------------------------------------------------------------------------------ EntryProjectItemApiTest
+
+const CHOOSE: &str = "Escolha um item do projeto ou \"Novo item\"";
+const NO_EXPENSE: &str = "O lançamento não tem despesa para virar item";
+
+impl Book {
+    fn project(&self, name: &str) -> Project {
+        self.app.projects.create(name).unwrap()
+    }
+
+    /// Um item de `project` no mercado, de R$ 100,00; o id.
+    fn project_item(&self, project: &Project, description: &str) -> String {
+        self.app
+            .projects
+            .create_item(
+                project,
+                &self.market,
+                description,
+                MonetaryAmount::cents(10_000),
+            )
+            .unwrap()
+            .id
+    }
+
+    fn labels(&self, project: &str) -> Vec<String> {
+        let page = self
+            .browser()
+            .get(&format!("/api/lancamento/itens?project={project}"));
+        match json(&page, 200) {
+            Node::List(options) => options.iter().map(|option| text(option, "label")).collect(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn uses(&self, project: &Project) -> i64 {
+        self.app.project_reports.transactions(project).unwrap()
+    }
+
+    /// O lançamento gravado de `fields`.
+    fn recorded(&self, fields: &[(&str, &str)]) -> Transaction {
+        let written = self.post("/lancamento", fields, 200);
+        self.app
+            .entries
+            .transactions
+            .find(&text(&written, "changed"))
+            .unwrap()
+            .unwrap()
+    }
+
+    fn reason(&self, path: &str, fields: &[(&str, &str)], field: &str) -> String {
+        self.reasons(path, fields)
+            .into_iter()
+            .find(|(name, _)| name == field)
+            .map(|(_, message)| message)
+            .unwrap_or_else(|| panic!("{field}"))
+    }
+}
+
+/// R$ 80,00 do banco para o mercado, no `item` de `project`.
+fn linked<'a>(
+    book: &'a Book,
+    description: &'a str,
+    project: &'a str,
+    item: &'a str,
+) -> Vec<(&'a str, &'a str)> {
+    let mut fields = entry(description, &book.bank.id, &book.market.id, "80,00");
+    fields.extend([("lineProject0", project), ("lineItem0", item)]);
+    fields
+}
+
+#[test]
+fn the_items_offered_are_those_of_the_project() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    let wedding = book.project("Casamento");
+    book.project_item(&reform, "Aluguel de caçamba");
+    book.project_item(&wedding, "Vestido");
+    assert_eq!(
+        book.labels(&reform.id),
+        [
+            "Nenhum item",
+            "Novo item",
+            "Aluguel de caçamba · Supermercado"
+        ]
+    );
+    for unknown in ["", "00000000-0000-0000-0000-000000000001"] {
+        assert_eq!(book.labels(unknown), ["Nenhum item"]);
+    }
+    let form = book.get("/lancamento/novo");
+    let projects: Vec<String> = list(&form, "projects")
+        .iter()
+        .map(|option| text(option, "label"))
+        .collect();
+    assert_eq!(projects, ["Nenhum projeto", "Casamento", "Reforma"]);
+}
+
+#[test]
+fn an_entry_is_linked_to_the_item_chosen_and_the_edition_changes_or_clears_it() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    let dumpster = book.project_item(&reform, "Aluguel de caçamba");
+    let cake = book.project_item(&reform, "Bolo");
+    let stored = book.recorded(&linked(&book, "Caçamba", &reform.id, &dumpster));
+    assert_eq!(text(&book.legs(&stored)[0], "item"), dumpster);
+
+    book.written(&save(&stored), &[("lineItem0", &cake)]);
+    assert_eq!(text(&book.legs(&stored)[0], "item"), cake);
+
+    assert_eq!(
+        book.reason(&save(&stored), &[("lineItem0", "")], "lineItem0"),
+        CHOOSE
+    );
+    assert_eq!(book.uses(&reform), 1);
+
+    book.written(&save(&stored), &[("lineProject0", ""), ("lineItem0", "")]);
+    assert_eq!(book.uses(&reform), 0);
+    assert_eq!(text(&book.legs(&stored)[0], "item"), "");
+}
+
+#[test]
+fn an_item_only_takes_the_entries_of_its_project() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    let wedding = book.project("Casamento");
+    let dumpster = book.project_item(&reform, "Aluguel de caçamba");
+    let wrong = [
+        linked(&book, "Sem projeto", "", &dumpster),
+        linked(&book, "Outro projeto", &wedding.id, &dumpster),
+        linked(
+            &book,
+            "Nunca existiu",
+            &reform.id,
+            "00000000-0000-0000-0000-000000000001",
+        ),
+        linked(&book, "Lixo", &reform.id, "x"),
+        linked(&book, "Novo sem projeto", "", "novo"),
+    ];
+    for fields in &wrong {
+        let refused = book.post("/lancamento", fields, 422);
+        assert_eq!(
+            error(&refused, "lineItem0"),
+            "Valor inválido.",
+            "{fields:?}"
+        );
+    }
+    assert_eq!(book.uses(&reform) + book.uses(&wedding), 0);
+
+    let stored = book.recorded(&linked(&book, "Certo", &reform.id, &dumpster));
+    assert_eq!(
+        book.reason(
+            &save(&stored),
+            &[("lineProject0", &wedding.id)],
+            "lineItem0"
+        ),
+        "Valor inválido."
+    );
+    book.written(
+        &save(&stored),
+        &[("lineProject0", &wedding.id), ("lineItem0", "novo")],
+    );
+    assert_eq!(book.uses(&reform), 0);
+    assert_eq!(book.uses(&wedding), 1);
+}
+
+#[test]
+fn a_new_item_takes_the_text_and_the_expense_of_its_entry() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    book.recorded(&linked(&book, "Caçamba", &reform.id, "novo"));
+    assert_eq!(
+        book.labels(&reform.id),
+        ["Nenhum item", "Novo item", "Caçamba · Supermercado"]
+    );
+    assert_eq!(
+        book.app.projects.items(&reform).unwrap()[0].expected,
+        MonetaryAmount::cents(8_000)
+    );
+}
+
+#[test]
+fn an_entry_edited_into_a_new_item_becomes_it_with_its_description() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    let stored = book.recorded(&linked(&book, "Caçamba", "", ""));
+    book.written(
+        &save(&stored),
+        &[
+            ("description", "Caçamba da obra"),
+            ("lineProject0", &reform.id),
+            ("lineItem0", "novo"),
+        ],
+    );
+    assert_eq!(
+        book.app.projects.items(&reform).unwrap()[0].description,
+        "Caçamba da obra"
+    );
+}
+
+#[test]
+fn a_new_item_needs_an_expense() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    let banks = book.bank.parent().unwrap().clone();
+    let kind = book.app.accounts.kind("BANK").unwrap().clone();
+    let savings = book
+        .app
+        .accounts
+        .create("Poupança", &kind, Some(&banks))
+        .unwrap();
+    let mut transfer = linked(&book, "Reserva", &reform.id, "novo");
+    transfer.retain(|(name, _)| *name != "to0");
+    transfer.push(("to0", &savings.id));
+    let refused = book.post("/lancamento", &transfer, 422);
+    assert_eq!(error(&refused, "lineItem0"), NO_EXPENSE);
+
+    let mut refund = entry("Estorno", &book.market.id, &book.bank.id, "80,00");
+    refund.extend([("lineProject0", ""), ("lineItem0", "")]);
+    let stored = book.recorded(&refund);
+    assert_eq!(
+        book.reason(
+            &save(&stored),
+            &[("lineProject0", &reform.id), ("lineItem0", "novo")],
+            "lineItem0"
+        ),
+        NO_EXPENSE
+    );
+    assert_eq!(book.uses(&reform), 0);
+    assert!(book.app.projects.items(&reform).unwrap().is_empty());
+}
+
+#[test]
+fn the_lines_of_one_entry_go_to_the_items_of_two_projects() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    let wedding = book.project("Casamento");
+    let dumpster = book.project_item(&reform, "Aluguel de caçamba");
+    let home = book.market.parent().unwrap().clone();
+    let kind = book.app.accounts.kind("EXPENSE").unwrap().clone();
+    let feira = book
+        .app
+        .accounts
+        .create("Feira", &kind, Some(&home))
+        .unwrap();
+    let mut fields = linked(&book, "Compras da semana", &reform.id, &dumpster);
+    fields.retain(|(name, _)| *name != "lines");
+    fields.extend([
+        ("lines", "2"),
+        ("from1", book.bank.id.as_str()),
+        ("amount1", "30,00"),
+        ("to1", feira.id.as_str()),
+        ("memo1", "Bolo da festa"),
+        ("lineProject1", wedding.id.as_str()),
+        ("lineItem1", "novo"),
+    ]);
+    let stored = book.recorded(&fields);
+    assert_eq!(book.uses(&reform), 1);
+    assert_eq!(book.uses(&wedding), 1);
+    assert_eq!(
+        book.app.projects.items(&wedding).unwrap()[0].description,
+        "Bolo da festa"
+    );
+    let labels: Vec<String> = book
+        .legs(&stored)
+        .iter()
+        .map(|leg| text(leg, "projectLabel"))
+        .collect();
+    assert_eq!(
+        labels,
+        ["Reforma · Aluguel de caçamba", "Casamento · Bolo da festa"]
+    );
+}
+
+#[test]
+fn a_refusal_of_the_link_goes_to_the_item_of_its_line() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    let mut fields = entry("Duas linhas", &book.bank.id, &book.market.id, "80,00");
+    fields.retain(|(name, _)| *name != "lines");
+    fields.extend([
+        ("lines", "2"),
+        ("from1", book.bank.id.as_str()),
+        ("amount1", "5,00"),
+        ("to1", book.market.id.as_str()),
+        ("lineProject1", reform.id.as_str()),
+    ]);
+    let refused = book.post("/lancamento", &fields, 422);
+    assert_eq!(error(&refused, "lineItem1"), CHOOSE);
+    assert_eq!(book.uses(&reform), 0);
+}
+
+#[test]
+fn a_refund_of_an_item_and_a_link_to_a_project_show() {
+    let book = book!();
+    let purchase = book.shopping();
+    let reform = book.project("Reforma");
+    let item = book.project_item(&reform, "Cimento");
+    book.written(
+        &save(&purchase),
+        &[("lineProject0", &reform.id), ("lineItem0", &item)],
+    );
+    book.written(
+        &reverse(&purchase),
+        &[("refund1", "2,00"), ("reversalDay1", "2027-03-01")],
+    );
+    let details = book.get(&path(&purchase));
+    let first = &list(&details, "legs")[0];
+    assert_eq!(text(first, "project"), reform.id);
+    assert_eq!(text(first, "item"), item);
+    assert_eq!(text(first, "projectLabel"), "Reforma · Cimento");
+    let refund = &list(&details, "reversals")[0];
+    assert_eq!(text(refund, "kind"), "Reembolso de \"Feijão\"");
+}
+
+#[test]
+fn a_reversal_goes_on_the_item_of_the_leg_it_gives_back() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    let item = book.project_item(&reform, "Tinta");
+    let bought = book.recorded(&linked(&book, "Tinta", &reform.id, &item));
+    book.written(
+        &reverse(&bought),
+        &[("refund0", "80,00"), ("reversalDay0", "2027-02-08")],
+    );
+    let reversed = book.reload(&bought);
+    assert_eq!(reversed.reversals().len(), 2);
+    let on = book.app.projects.items_on(&reversed).unwrap();
+    assert_eq!(on.len(), reversed.splits.len(), "a leg left the item");
+    assert!(on.values().all(|found| found.id == item));
+}
+
+#[test]
+fn deleting_an_entry_of_a_project_unlinks_it() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    let stored = book.recorded(&linked(&book, "Tinta", &reform.id, "novo"));
+    assert_eq!(book.uses(&reform), 1);
+    book.written(&format!("{}/excluir", path(&stored)), &[]);
+    assert_eq!(book.uses(&reform), 0);
+    assert_eq!(book.app.projects.projects().unwrap(), [reform]);
+}
+
+#[test]
+fn with_the_month_closed_the_link_of_what_it_holds_stays() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    let item = book.project_item(&reform, "Piso");
+    let other = book.project_item(&reform, "Rodapé");
+    let bought = book.bought(3);
+    book.written(
+        &save(&bought),
+        &[("lineProject0", &reform.id), ("lineItem0", &item)],
+    );
+    book.close(2027, 2);
+    let link = |item: &str| {
+        vec![
+            ("lineProject0", reform.id.clone()),
+            ("lineItem0", item.to_owned()),
+        ]
+    };
+    for fields in [link(&other), link("novo"), link("")] {
+        let fields: Vec<(&str, &str)> = fields.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let fields = if fields[1].1.is_empty() {
+            vec![("lineProject0", ""), ("lineItem0", "")]
+        } else {
+            fields
+        };
+        let reasons = book.reasons(&save(&bought), &fields);
+        assert!(
+            reasons
+                .iter()
+                .any(|(_, message)| message.contains("2027/02")),
+            "{reasons:?}"
+        );
+    }
+    assert_eq!(text(&book.legs(&bought)[0], "item"), item);
+    book.written(
+        &save(&bought),
+        &[("lineProject0", &reform.id), ("lineItem0", &item)],
+    );
+}
+
+#[test]
+fn an_installment_line_shows_the_project_of_its_entry() {
+    let book = book!();
+    let reform = book.project("Reforma");
+    let item = book.project_item(&reform, "Geladeira");
+    let bought = book.bought(3);
+    book.written(
+        &save(&bought),
+        &[("lineProject0", &reform.id), ("lineItem0", &item)],
+    );
+    let month = book.month("202702");
+    let line = &list(&month, "lines")[0];
+    let project = line.get("project").unwrap();
+    assert_eq!(text(project, "id"), reform.id);
+    assert_eq!(text(project, "name"), "Reforma");
 }

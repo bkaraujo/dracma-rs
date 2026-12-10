@@ -13,7 +13,9 @@ use br_commons::persistence::sql::{
 };
 use dracma_accounting::app::Transactions;
 use dracma_accounting::domain::{Account, AccountRepository, AccountTypeRepository};
-use dracma_accounting::infra::{SqlAccountRepository, SqlAccountTypeRepository, SqlTransactions};
+use dracma_accounting::infra::{
+    SqlAccountRepository, SqlAccountTypeRepository, SqlLedgerRepository, SqlTransactions,
+};
 use std::sync::Arc;
 
 const V1: &str = include_str!("../../../../db/migration/V1__account.sql");
@@ -100,6 +102,7 @@ impl Book {
                 Arc::clone(&project_repository),
                 items.clone(),
                 Arc::clone(&accounts),
+                Arc::new(SqlLedgerRepository::new(database.clone())),
                 Arc::clone(&transactions),
             ),
             groups: ProjectGroupUseCase::new(

@@ -2,11 +2,13 @@
 
 mod group;
 mod item;
+mod link;
 mod project;
 mod usage;
 
 pub use group::{ProjectGroup, ProjectGroupRepository};
 pub use item::{ProjectItem, ProjectItemRepository};
+pub use link::{ItemLink, NO_EXPENSE_KEY, entry_item};
 pub use project::{Project, ProjectRepository};
 pub use usage::{AccountNet, ItemUse, ProjectItemEntry, ProjectUsageRepository};
 

@@ -84,4 +84,22 @@ pub trait ProjectItemRepository: Send + Sync {
     /// # Errors
     /// Falha de infraestrutura.
     fn unlink(&self, item: &ProjectItem, transaction: &str) -> ProjectResult<()>;
+
+    /// Os itens de `ids` que ainda existem, pelo id.
+    ///
+    /// # Errors
+    /// Falha de infraestrutura.
+    fn find_all(&self, ids: &[&str]) -> ProjectResult<HashMap<String, ProjectItem>>;
+
+    /// O item em que cada perna do lançamento `transaction` num está, pelo id da perna.
+    ///
+    /// # Errors
+    /// Falha de infraestrutura.
+    fn on(&self, transaction: &str) -> ProjectResult<HashMap<String, ProjectItem>>;
+
+    /// As pernas do lançamento `transaction` nos itens de `legs`, pelo id da perna; as outras, em nenhum.
+    ///
+    /// # Errors
+    /// Falha de infraestrutura.
+    fn link(&self, transaction: &str, legs: &HashMap<String, ProjectItem>) -> ProjectResult<()>;
 }

@@ -176,4 +176,93 @@ impl ProjectItemRepository for SqlProjectItemRepository {
             .map_err(infrastructure)
             .map(drop)
     }
+
+    fn find_all(&self, ids: &[&str]) -> ProjectResult<HashMap<String, ProjectItem>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let params: Vec<Value> = ids.iter().map(|id| (*id).into()).collect();
+        Ok(self
+            .select(
+                &format!(
+                    "{SELECT} where i.id_item in ({})",
+                    placeholders(1, ids.len())
+                ),
+                &params,
+            )?
+            .into_iter()
+            .map(|item| (item.id.clone(), item))
+            .collect())
+    }
+
+    fn on(&self, transaction: &str) -> ProjectResult<HashMap<String, ProjectItem>> {
+        let rows = self
+            .database
+            .query(
+                "select id_split, cod_item from transaction_split \
+                 where cod_transaction = $1 and cod_item is not null",
+                &[transaction.into()],
+            )
+            .map_err(infrastructure)?;
+        let legs = rows
+            .iter()
+            .map(|row| {
+                Ok((
+                    row.get::<String>("id_split")?,
+                    row.get::<String>("cod_item")?,
+                ))
+            })
+            .collect::<SqlResult<Vec<_>>>()
+            .map_err(infrastructure)?;
+        let mut ids: Vec<&str> = legs.iter().map(|(_, item)| item.as_str()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let items = self.find_all(&ids)?;
+        Ok(legs
+            .iter()
+            .filter_map(|(leg, item)| items.get(item).map(|found| (leg.clone(), found.clone())))
+            .collect())
+    }
+
+    /// Toda perna fora do seu item antes, depois as pernas de cada item nele: um comando por item, e nenhum repete,
+    /// nem por um instante, o item de uma perna da mesma parcela, conta e memo (`uq_transaction_split_installment`).
+    fn link(&self, transaction: &str, legs: &HashMap<String, ProjectItem>) -> ProjectResult<()> {
+        self.database
+            .execute(
+                "update transaction_split set cod_item = null where cod_transaction = $1",
+                &[transaction.into()],
+            )
+            .map_err(infrastructure)?;
+        let mut by_item: Vec<(&str, Vec<&str>)> = Vec::new();
+        let mut sorted: Vec<(&String, &ProjectItem)> = legs.iter().collect();
+        sorted.sort_by(|one, other| one.0.cmp(other.0));
+        for (leg, item) in sorted {
+            match by_item.iter_mut().find(|(id, _)| *id == item.id) {
+                Some((_, ids)) => ids.push(leg),
+                None => by_item.push((&item.id, vec![leg])),
+            }
+        }
+        for (item, ids) in by_item {
+            let mut params: Vec<Value> = vec![item.into(), transaction.into()];
+            params.extend(ids.iter().map(|id| Value::from(*id)));
+            self.database
+                .execute(
+                    &format!(
+                        "update transaction_split set cod_item = $1 where cod_transaction = $2 and id_split in ({})",
+                        placeholders(3, ids.len())
+                    ),
+                    &params,
+                )
+                .map_err(infrastructure)?;
+        }
+        Ok(())
+    }
+}
+
+/// `count` parâmetros a partir de `$first`: `$3, $4, $5`.
+pub(crate) fn placeholders(first: usize, count: usize) -> String {
+    (first..first + count)
+        .map(|n| format!("${n}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
