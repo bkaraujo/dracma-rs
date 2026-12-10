@@ -5,12 +5,12 @@
 //! direita, os prefixos da escolhida, cada um com editar e excluir; excluir um, ou todos da categoria, pede confirmação em
 //! janela. A mesma lista abre em janela sobre a revisão (o ícone de regra da linha): a regra nova, criada ali, vale para a linha.
 
-use crate::accounts::{chosen, dropdown_of, field, general_error};
+use crate::accounts::{field, general_error};
 use crate::api::{ApiError, Level, Opt, WriteError, options_of, text_of};
 use crate::importing::prefix_of;
 use crate::shell::{Shell, action, scale};
+use crate::ui;
 use crate::ui::SLOT;
-use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::serializer::Node;
 use br_commons::warn;
@@ -105,19 +105,6 @@ fn rules_in<'a>(page: &'a RulesPage, category: &str) -> Vec<&'a Rule> {
     rules
 }
 
-fn icon(
-    shell: &Shell,
-    glyph: &str,
-    tip: &str,
-    kind: &str,
-    run: impl Fn(&Shell) + 'static,
-) -> Widget {
-    action(&shell.me, glyph, run)
-        .class("dr-icon")
-        .class(kind)
-        .tooltip(tip)
-}
-
 impl Shell {
     /// A aba das regras: lê as regras e desenha.
     pub(crate) fn load_rules(&self) {
@@ -183,7 +170,7 @@ impl Shell {
             },
             str::to_owned,
         );
-        let categories = dropdown_of(&page.categories, &wanted);
+        let categories = ui::choose_dropdown(&page.categories, &wanted);
         let entry = Widget::entry("").expand(true, false);
         entry.set_entry_text(if prefix.is_empty() {
             editing.as_ref().map_or("", |rule| rule.prefix.as_str())
@@ -195,7 +182,7 @@ impl Shell {
             let (me, page) = (self.me.clone(), Rc::clone(page));
             categories.on_selected(move || {
                 if let Some(shell) = me.upgrade() {
-                    let value = chosen(categories, &page.categories);
+                    let value = ui::chosen(categories, &page.categories);
                     let typed = entry.entry_text();
                     shell.import.borrow_mut().rules.chosen.clone_from(&value);
                     let page = Rc::clone(&page);
@@ -223,7 +210,7 @@ impl Shell {
             let (me, page, options) = (self.me.clone(), Rc::clone(page), page.categories.clone());
             Rc::new(move || {
                 if let Some(shell) = me.upgrade() {
-                    let category = chosen(categories, &options);
+                    let category = ui::chosen(categories, &options);
                     shell.save_rule(&page, &entry.entry_text(), &category);
                 }
             })
@@ -339,24 +326,18 @@ impl Shell {
             );
             let actions = Widget::hbox(2).min_width(scale(SLOT * 2 + 4));
             let (edited, page_edit) = ((*rule).clone(), Rc::clone(page));
-            actions.append(icon(
-                self,
-                solid::PENCIL.text(),
+            actions.append(ui::edit_button(
                 &format!("Alterar a regra \"{}\"", rule.prefix),
-                "dr-edit",
-                move |shell| {
+                ui::on_shell(&self.me, move |shell| {
                     shell.import.borrow_mut().rules.editing = Some(edited.clone());
                     shell.draw_rules(&page_edit, "", None, &HashMap::new());
-                },
+                }),
             ));
             let gone = (*rule).clone();
             actions.append(
-                icon(
-                    self,
-                    solid::TRASH_CAN.text(),
-                    &format!("Excluir a regra \"{}\"", rule.prefix),
-                    "dr-trash",
-                    move |shell| {
+                ui::trash_button(
+&format!("Excluir a regra \"{}\"", rule.prefix),
+ui::on_shell(&self.me, move |shell| {
                         shell.confirm_rule_deletion(
                             "Excluir regra",
                             &format!(
@@ -368,9 +349,8 @@ impl Shell {
                             format!("/importacao/regras/{}/excluir", gone.id),
                             false,
                         );
-                    },
-                )
-                .class("dr-danger-icon"),
+                    }),
+),
             );
             row.append(actions);
             prefixes.append(row);
@@ -625,7 +605,8 @@ impl Shell {
                     review
                 }
             };
-            let category = dropdown_of(&options, crate::accounts::value(values, "categoria"));
+            let category =
+                ui::choose_dropdown(&options, crate::accounts::value(values, "categoria"));
             fields.append(field("Categoria", category, errors.get("categoria")));
             form.append(fields);
             let row = Widget::hbox(8).halign(Align::End);
@@ -658,7 +639,7 @@ impl Shell {
                     if let Some(shell) = me.upgrade() {
                         let fields = vec![
                             ("prefixo".to_owned(), entry.entry_text()),
-                            ("categoria".to_owned(), chosen(category, &options)),
+                            ("categoria".to_owned(), ui::chosen(category, &options)),
                         ];
                         let context = (page_save.as_ref().clone(), edit.clone());
                         shell.window_write(index, &path, fields, Some(context));
@@ -729,12 +710,9 @@ impl Shell {
             );
             let actions = Widget::hbox(2).min_width(scale(SLOT * 2 + 4));
             let (edited, page_edit) = (rule.clone(), Rc::clone(page));
-            actions.append(icon(
-                self,
-                solid::PENCIL.text(),
+            actions.append(ui::edit_button(
                 &format!("Alterar a regra \"{}\"", rule.prefix),
-                "dr-edit",
-                move |shell| {
+                ui::on_shell(&self.me, move |shell| {
                     let values = HashMap::from([
                         ("prefixo".to_owned(), edited.prefix.clone()),
                         ("categoria".to_owned(), edited.category.clone()),
@@ -746,27 +724,21 @@ impl Shell {
                         &values,
                         &HashMap::new(),
                     );
-                },
+                }),
             ));
             let (gone, page_gone) = (rule.clone(), Rc::clone(page));
-            actions.append(
-                icon(
-                    self,
-                    solid::TRASH_CAN.text(),
-                    &format!("Excluir a regra \"{}\"", rule.prefix),
-                    "dr-trash",
-                    move |shell| {
-                        shell.rule_window(
-                            index,
-                            &page_gone,
-                            &Mode::Delete(gone.clone()),
-                            &HashMap::new(),
-                            &HashMap::new(),
-                        );
-                    },
-                )
-                .class("dr-danger-icon"),
-            );
+            actions.append(ui::trash_button(
+                &format!("Excluir a regra \"{}\"", rule.prefix),
+                ui::on_shell(&self.me, move |shell| {
+                    shell.rule_window(
+                        index,
+                        &page_gone,
+                        &Mode::Delete(gone.clone()),
+                        &HashMap::new(),
+                        &HashMap::new(),
+                    );
+                }),
+            ));
             row.append(actions);
             list.append(row);
         }

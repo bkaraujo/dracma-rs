@@ -8,11 +8,11 @@
 //!
 //! A aba, o lote e a conta escolhida ficam guardados enquanto o aplicativo está aberto (na web, na sessão do navegador).
 
-use crate::accounts::{chosen, dropdown_of};
 use crate::api::{ApiError, Level, Money, Opt, WriteError, money_of, options_of, text_of};
 use crate::screen::Screen;
 use crate::shell::{Shell, action, scale};
 use crate::statement::amount;
+use crate::ui;
 use crate::ui::{SLOT, W_AMT};
 use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{self, Align, Widget};
@@ -409,19 +409,6 @@ fn head_cell(text: &str, width: i32, end: bool) -> Widget {
     )
 }
 
-/// Uma lista suspensa sem o "escolha", na posição de `wanted` (a primeira, sem ele).
-fn plain_dropdown(options: &[Opt], wanted: &str) -> Widget {
-    let labels: Vec<String> = options.iter().map(|option| option.label.clone()).collect();
-    let dropdown = Widget::dropdown(&labels).expand(true, false);
-    dropdown.set_selected(
-        options
-            .iter()
-            .position(|option| option.value == wanted)
-            .unwrap_or(0),
-    );
-    dropdown
-}
-
 impl Shell {
     /// Entrada na tela e F5: a aba mostrada.
     pub(crate) fn load_import(&self) {
@@ -758,7 +745,7 @@ impl Shell {
         head.append(about);
         let pick = Widget::vbox(4).valign(Align::End);
         pick.append(Widget::label("Conta").class("dr-field-label").left());
-        let account = plain_dropdown(&review.accounts, &review.account)
+        let account = ui::dropdown(&review.accounts, &review.account)
             .expand(false, false)
             .min_width(scale(340));
         {
@@ -1106,13 +1093,13 @@ impl Shell {
             );
             box_
         } else {
-            let dropdown = dropdown_of(&review.categories, &choice.category)
+            let dropdown = ui::choose_dropdown(&review.categories, &choice.category)
                 .tooltip(&format!("Categoria de \"{}\"", line.name))
                 .valign(Align::Start);
             let (me, categories) = (self.me.clone(), review.categories.clone());
             dropdown.on_selected(move || {
                 if let Some(shell) = me.upgrade() {
-                    let value = chosen(dropdown, &categories);
+                    let value = ui::chosen(dropdown, &categories);
                     shell.change_choice(index, move |choice| choice.category = value);
                 }
             });
@@ -1127,11 +1114,7 @@ impl Shell {
                 .class("dr-icon")
                 .class("dr-glyph")
                 .tooltip(tip);
-            if on {
-                button.class("dr-on")
-            } else {
-                button
-            }
+            if on { button.class("dr-on") } else { button }
         };
         let project_tip = self
             .linked_text(review, &choice)
@@ -1390,7 +1373,7 @@ impl Shell {
             label: project.name.clone(),
         }));
         let fields = Widget::hbox(16);
-        let project = plain_dropdown(&projects, &pending);
+        let project = ui::dropdown(&projects, &pending);
         {
             let me = self.me.clone();
             project.on_selected(move || {
@@ -1423,13 +1406,13 @@ impl Shell {
         } else {
             ""
         };
-        let item = dropdown_of(&items, wanted);
+        let item = ui::choose_dropdown(&items, wanted);
         item.set_sensitive(!items.is_empty());
         {
             let me = self.me.clone();
             item.on_selected(move || {
                 let Some(shell) = me.upgrade() else { return };
-                let value = chosen(item, &items);
+                let value = ui::chosen(item, &items);
                 if value.is_empty() {
                     return;
                 }
