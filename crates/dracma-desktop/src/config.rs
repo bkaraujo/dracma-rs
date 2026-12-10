@@ -107,6 +107,14 @@ impl Config {
         }
     }
 
+    /// A porta do servidor próprio, para mostrar na interface; `None` fora do modo `standalone`.
+    pub fn standalone_port(&self) -> Option<u16> {
+        if self.origin != Origin::Standalone {
+            return None;
+        }
+        self.server.rsplit_once(':')?.1.parse().ok()
+    }
+
     /// Texto curto da origem, para a tela de configuração.
     pub fn origin_text(&self) -> String {
         match &self.origin {
@@ -129,6 +137,7 @@ mod tests {
         let config = Config::from(Some(" http://host:1234/ "), Path::new("/nao/existe.yaml"));
         assert_eq!(config.server, "http://host:1234");
         assert_eq!(config.origin, Origin::Variable);
+        assert_eq!(config.standalone_port(), None);
     }
 
     #[test]
@@ -161,6 +170,7 @@ mod tests {
         );
         assert_eq!(config.server, "http://localhost:41234");
         assert_eq!(config.origin, Origin::Standalone);
+        assert_eq!(config.standalone_port(), Some(41234));
     }
 
     #[test]

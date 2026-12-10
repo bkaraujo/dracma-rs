@@ -31,6 +31,16 @@ fn file() -> Option<&'static Path> {
     FILE.get().map(PathBuf::as_path)
 }
 
+/// O caminho absoluto do arquivo em uso, para mostrar na interface.
+pub fn file_text() -> String {
+    file().map_or_else(String::new, |file| {
+        std::path::absolute(file)
+            .unwrap_or_else(|_| file.to_owned())
+            .display()
+            .to_string()
+    })
+}
+
 /// A árvore do arquivo; mapa vazio se faltar ou não ler.
 fn load(file: &Path) -> Map {
     // Sem `yaml::from_path`: ele guarda o arquivo em cache e a leitura logo após uma gravação veria o texto velho.

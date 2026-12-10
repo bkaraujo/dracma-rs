@@ -384,6 +384,13 @@ pub fn build(app: Application, config: &Config) {
         bottom.append(settings);
         bottom.append(switch);
         sidebar.append(bottom);
+        if let Some(port) = config.standalone_port() {
+            sidebar.append(
+                Widget::label(&format!("API local · porta {port}"))
+                    .class("dr-server")
+                    .tooltip(&config.server),
+            );
+        }
 
         let title = Widget::label("").class("dr-title").expand(true, false);
         let actions = Widget::hbox(8).valign(Align::Center);
@@ -1030,12 +1037,9 @@ mod title_tests {
 
     #[test]
     fn names_the_worktree_of_the_executable() {
-        let exe = Path::new("/r/.excluded/worktree/drc-37/target/debug/dracma-desktop");
+        let exe = Path::new("/r/.excluded/worktree/drc-37/target/debug/dracma");
         assert_eq!(worktree_of(exe).as_deref(), Some("drc-37"));
-        assert_eq!(
-            worktree_of(Path::new("/r/target/debug/dracma-desktop")),
-            None
-        );
+        assert_eq!(worktree_of(Path::new("/r/target/debug/dracma")), None);
     }
 }
 

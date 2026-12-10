@@ -12,13 +12,11 @@ mod schema;
 #[cfg(test)]
 mod testing;
 
-pub use config::{DEFAULT_FILE, ENVIRONMENT};
-
 use br_commons::web::WebServer;
 use config::Configuration;
 use context::Dracma;
 use std::net::{Ipv4Addr, TcpListener};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// O servidor no ar, com o que o mantém vivo.
 pub struct Running {
@@ -36,14 +34,6 @@ impl Running {
     pub fn stop(&self) {
         self.server.stop();
     }
-}
-
-/// O arquivo de configuração: `--config` dos `args`, senão `DRACMA_CONFIG`, senão `./application.yaml`.
-pub fn config_path(args: impl Iterator<Item = String>) -> PathBuf {
-    Configuration::path(
-        config_argument(args).as_deref(),
-        std::env::var(config::ENVIRONMENT).ok().as_deref(),
-    )
 }
 
 /// Registra as mensagens do servidor. Chamar uma vez, antes de [`start`] ou [`run`].
@@ -67,22 +57,25 @@ pub fn run(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Sobe o servidor para o modo `standalone`: a porta de `dracma.server.web.port` se estiver livre, senão (ou sem a
-/// chave) uma livre, sempre só em `localhost`. Volta com o servidor já atendendo.
+/// A menor porta do modo `standalone`.
+const STANDALONE_FIRST_PORT: u16 = 30_000;
+
+/// Sobe o servidor para o modo `standalone`, só em `localhost`, numa porta a partir de [`STANDALONE_FIRST_PORT`]: a de
+/// `dracma.server.web.port` se for uma delas e estiver livre, senão a primeira livre. Volta com o servidor já atendendo.
 ///
 /// # Errors
 /// Configuração inválida, banco inalcançável ou esquema desconhecido.
 pub fn start(path: &Path) -> Result<Running, String> {
     let configuration = Configuration::load(path)?;
-    start_with(&configuration, Port::FreeIfBusy)?.ok_or_else(|| "o servidor não subiu".to_owned())
+    start_with(&configuration, Port::Standalone)?.ok_or_else(|| "o servidor não subiu".to_owned())
 }
 
 /// Como escolher a porta.
 enum Port {
     /// A configurada; ocupada, é falha; ausente, não sobe servidor.
     Configured,
-    /// A configurada se livre; senão uma livre.
-    FreeIfBusy,
+    /// Uma de [`STANDALONE_FIRST_PORT`] em diante.
+    Standalone,
 }
 
 fn start_with(configuration: &Configuration, port: Port) -> Result<Option<Running>, String> {
@@ -110,7 +103,8 @@ fn start_with(configuration: &Configuration, port: Port) -> Result<Option<Runnin
             );
             return Ok(None);
         }
-        (Port::FreeIfBusy, configured) => free_port(configured),
+        (Port::Standalone, configured) => standalone_port(configured)
+            .ok_or_else(|| format!("nenhuma porta livre a partir de {STANDALONE_FIRST_PORT}"))?,
     };
     let server = dracma.server(port);
     server.start()?;
@@ -121,31 +115,13 @@ fn start_with(configuration: &Configuration, port: Port) -> Result<Option<Runnin
     }))
 }
 
-/// `wanted` se der para abrir em `localhost`; senão uma porta livre escolhida pelo sistema.
-fn free_port(wanted: Option<u16>) -> u16 {
-    let free = |port: u16| {
-        TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-            .and_then(|listener| listener.local_addr())
-            .map(|address| address.port())
-            .ok()
-    };
-    if let Some(port) = wanted.filter(|port| *port != 0).and_then(free) {
-        return port;
-    }
-    free(0).unwrap_or(0)
-}
-
-/// O arquivo de `--config <arquivo>` ou `--config=<arquivo>`.
-pub fn config_argument(mut args: impl Iterator<Item = String>) -> Option<String> {
-    while let Some(arg) = args.next() {
-        if arg == "--config" {
-            return args.next();
-        }
-        if let Some(file) = arg.strip_prefix("--config=") {
-            return Some(file.to_owned());
-        }
-    }
-    None
+/// `wanted`, se for de [`STANDALONE_FIRST_PORT`] em diante e der para abrir em `localhost`; senão a primeira que der.
+fn standalone_port(wanted: Option<u16>) -> Option<u16> {
+    wanted
+        .filter(|port| *port >= STANDALONE_FIRST_PORT)
+        .into_iter()
+        .chain(STANDALONE_FIRST_PORT..=u16::MAX)
+        .find(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, *port)).is_ok())
 }
 
 #[cfg(test)]
@@ -153,16 +129,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_file_comes_from_the_config_argument() {
-        let args = |list: &[&str]| list.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
-        assert_eq!(
-            config_argument(args(&["--config", "a.yaml"]).into_iter()),
-            Some("a.yaml".to_owned())
+    fn the_standalone_port_starts_at_30000_and_skips_busy_ones() {
+        let low = standalone_port(Some(9000));
+        assert!(
+            low.is_some_and(|port| port >= STANDALONE_FIRST_PORT),
+            "{low:?}"
         );
-        assert_eq!(
-            config_argument(args(&["--config=b.yaml"]).into_iter()),
-            Some("b.yaml".to_owned())
+
+        let busy = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let taken = busy.local_addr().unwrap().port();
+        let other = standalone_port(Some(taken));
+        assert!(
+            other.is_some_and(|port| port != taken && port >= STANDALONE_FIRST_PORT),
+            "{other:?}"
         );
-        assert_eq!(config_argument(args(&[]).into_iter()), None);
     }
 }

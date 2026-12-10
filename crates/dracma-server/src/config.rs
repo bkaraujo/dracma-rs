@@ -1,6 +1,6 @@
 //! A configuração (`application.yaml`): banco e porta web em `dracma.server`, níveis de log em `dracma.logger`.
 //!
-//! O arquivo vem de `--config <arquivo>`, senão de [`ENVIRONMENT`], senão [`DEFAULT_FILE`]. A senha do banco vem de
+//! Quem diz qual é o arquivo é o executável `dracma`. A senha do banco vem de
 //! [`PASSWORD`] do ambiente, senão do [`DOTENV`], senão de `dracma.server.database.password`. A URL do banco é a do JDBC
 //! (`jdbc:postgresql://host:porta/banco?currentSchema=esquema`), para o mesmo arquivo servir às duas aplicações.
 
@@ -12,10 +12,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// A variável de ambiente com o caminho do arquivo.
-pub const ENVIRONMENT: &str = "DRACMA_CONFIG";
-/// O arquivo quando nada o indica.
-pub const DEFAULT_FILE: &str = "application.yaml";
 /// A variável, do ambiente ou do [`DOTENV`], com a senha do banco.
 pub const PASSWORD: &str = "DRACMA_DB_PASSWORD";
 /// O arquivo de variáveis lido quando o ambiente não traz a senha.
@@ -43,17 +39,6 @@ pub struct Database {
 }
 
 impl Configuration {
-    /// O arquivo de `property` (`--config`), senão de `environment`, senão [`DEFAULT_FILE`]; em branco conta como
-    /// ausente.
-    pub fn path(property: Option<&str>, environment: Option<&str>) -> PathBuf {
-        [property, environment]
-            .into_iter()
-            .flatten()
-            .map(str::trim)
-            .find(|value| !value.is_empty())
-            .map_or_else(|| PathBuf::from(DEFAULT_FILE), PathBuf::from)
-    }
-
     /// Lê `path`.
     ///
     /// # Errors
@@ -341,27 +326,6 @@ mod tests {
             error,
             "Nível de log inválido `loud` em `dracma.logger.br.commons`"
         );
-    }
-
-    #[test]
-    fn the_file_comes_from_the_property_then_the_environment_then_the_default() {
-        assert_eq!(
-            Configuration::path(Some(" a.yaml "), Some("b.yaml")),
-            PathBuf::from("a.yaml")
-        );
-        assert_eq!(
-            Configuration::path(Some(" "), Some(" b.yaml")),
-            PathBuf::from("b.yaml")
-        );
-        assert_eq!(
-            Configuration::path(None, Some("b.yaml")),
-            PathBuf::from("b.yaml")
-        );
-        assert_eq!(
-            Configuration::path(None, Some(" ")),
-            PathBuf::from(DEFAULT_FILE)
-        );
-        assert_eq!(Configuration::path(None, None), PathBuf::from(DEFAULT_FILE));
     }
 
     #[test]

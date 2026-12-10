@@ -18,29 +18,6 @@ use br_commons::gui::gtk;
 use br_commons::logger;
 use std::path::Path;
 
-/// O arquivo de configuração: `--config <arquivo>` (ou `--config=<arquivo>`) dos `args`, senão `DRACMA_CONFIG`, senão
-/// `./application.yaml`.
-pub fn config_path(args: impl Iterator<Item = String>) -> std::path::PathBuf {
-    let mut args = args;
-    let mut from_argument = None;
-    while let Some(arg) = args.next() {
-        if arg == "--config" {
-            from_argument = args.next();
-            break;
-        }
-        if let Some(file) = arg.strip_prefix("--config=") {
-            from_argument = Some(file.to_owned());
-            break;
-        }
-    }
-    [from_argument, std::env::var("DRACMA_CONFIG").ok()]
-        .into_iter()
-        .flatten()
-        .map(|value| value.trim().to_owned())
-        .find(|value| !value.is_empty())
-        .map_or_else(|| "application.yaml".into(), std::path::PathBuf::from)
-}
-
 /// Abre o desktop e só volta ao fechar a janela, com o código de saída. As preferências ficam em `dracma.client` de
 /// `file` (o `application.yaml`). `server` é a URL de um servidor próprio (modo `standalone`); sem ele, o endereço vem
 /// de `dracma.client.api.server`.

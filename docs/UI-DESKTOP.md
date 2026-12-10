@@ -224,11 +224,12 @@ Um só executável, `dracma` (`cargo run -p dracma`), com `dracma.mode`:
 
 - `server`: só a API em `localhost:dracma.server.web.port`.
 - `client`: só a janela, contra `dracma.client.api.server`.
-- `standalone`: sobe a API em `localhost` (a porta de `dracma.server.web.port`, ou uma livre se estiver ocupada) e abre a janela
-  apontada para ela, sem gravar esse endereço em `api.server`.
+- `standalone`: sobe a API em `localhost`, numa porta de 30000 em diante (a de `dracma.server.web.port` se for uma delas e
+  estiver livre, senão a primeira livre), e abre a janela apontada para ela, sem gravar esse endereço em `api.server`. A barra
+  lateral mostra a porta em uso.
 
 `--mode client|server|standalone` e a variável `DRACMA_MODE` mandam mais que o arquivo (ordem: argumento, variável, arquivo, `client`).
-Os binários `dracma-server` (só a API) e `dracma-desktop` (só a janela) continuam existindo, sobre as mesmas bibliotecas.
+`dracma` é o único binário; `dracma-server` e `dracma-desktop` são bibliotecas.
 
 ## Lista de conferência
 

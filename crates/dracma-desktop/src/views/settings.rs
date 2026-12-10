@@ -107,6 +107,7 @@ impl Shell {
     fn info_tab(&self) {
         let card = Widget::vbox(10).class("dr-settings");
         for (name, value) in [
+            ("Arquivo de configuração", crate::prefs::file_text()),
             ("Servidor", self.config.server.clone()),
             ("Origem do endereço", self.config.origin_text()),
         ] {
