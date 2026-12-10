@@ -9,8 +9,8 @@ pub mod pool;
 mod protocol;
 pub mod repository;
 pub mod scram;
-#[cfg(test)]
-pub(crate) mod testing;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod value;
 
 pub use connection::{Config, Connection, TxStatus};

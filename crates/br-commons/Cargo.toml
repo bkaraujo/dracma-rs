@@ -8,6 +8,8 @@ publish.workspace = true
 [features]
 # GTK 4 por FFI própria (`gui::gtk`); exige só a `libgtk-4` do sistema.
 gtk = []
+# `persistence::sql::testing::new_database` para os testes de outros crates (PostgreSQL em contêiner).
+testing = []
 
 [dependencies]
 

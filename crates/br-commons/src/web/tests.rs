@@ -84,6 +84,18 @@ fn url(server: &WebServer, path: &str) -> String {
 }
 
 #[test]
+fn a_server_on_the_loopback_answers_there_and_stops() {
+    let server = started(|b| b.address(std::net::Ipv4Addr::LOCALHOST.into()));
+    let found = HttpClient::new()
+        .get(&url(&server, "/api/orders/3"))
+        .unwrap();
+    assert_eq!(found.status(), 200);
+    let port = server.port();
+    server.stop();
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+}
+
+#[test]
 fn registered_resource_answers_over_real_http_and_failing_routes_do_not_stop_the_rest() {
     let server = started(|b| b);
     assert_eq!(server.router().routes().len(), 6);

@@ -12,7 +12,7 @@ use crate::logger::mdc;
 use crate::{debug, error, info, strings, warn};
 use std::collections::HashMap;
 use std::io::{BufReader, BufWriter, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -167,7 +167,7 @@ impl Drop for FlightGuard {
 }
 
 struct Running {
-    port: u16,
+    address: SocketAddr,
     stopping: Arc<AtomicBool>,
     accept: JoinHandle<()>,
 }
@@ -175,6 +175,7 @@ struct Running {
 /// O servidor. Filtros executam na ordem da lista; cada um decide chamar `next`. Qualquer pânico vira a resposta de
 /// `on_failure`. O `Lifecycle` é do `WebServer`.
 pub struct HttpServer {
+    address: IpAddr,
     port: u16,
     core: Core,
     executor: Arc<dyn Executor>,
@@ -190,6 +191,7 @@ impl HttpServer {
         handler: impl Fn(&Request) -> Response + Send + Sync + 'static,
     ) -> Self {
         Self {
+            address: IpAddr::V4(Ipv4Addr::UNSPECIFIED),
             port,
             core: Core {
                 filters,
@@ -202,6 +204,13 @@ impl HttpServer {
             flight: Arc::default(),
             state: Mutex::new(None),
         }
+    }
+
+    /// O endereço em que escuta (padrão `0.0.0.0`, todas as interfaces); `127.0.0.1` restringe à própria máquina.
+    #[must_use]
+    pub fn address(mut self, address: IpAddr) -> Self {
+        self.address = address;
+        self
     }
 
     /// A resposta a um pânico (recebe a mensagem; nunca a envie ao cliente).
@@ -252,8 +261,9 @@ impl HttpServer {
             .value()
             .to_owned()
         };
-        let listener = TcpListener::bind(("0.0.0.0", self.port)).map_err(|e| failed(&e))?;
-        let port = listener.local_addr().map_err(|e| failed(&e))?.port();
+        let listener = TcpListener::bind((self.address, self.port)).map_err(|e| failed(&e))?;
+        let address = listener.local_addr().map_err(|e| failed(&e))?;
+        let port = address.port();
         let stopping = Arc::new(AtomicBool::new(false));
         let core = Arc::new(self.core.clone());
         let executor = Arc::clone(&self.executor);
@@ -278,7 +288,7 @@ impl HttpServer {
             .map_err(|e| failed(&e))?;
         info!("HTTP server listening on http://localhost:{port}");
         *state = Some(Running {
-            port,
+            address,
             stopping,
             accept,
         });
@@ -299,11 +309,12 @@ impl HttpServer {
             .take();
         let Some(running) = running else { return };
         running.stopping.store(true, Ordering::SeqCst);
-        // acorda o accept bloqueado
-        let _ = TcpStream::connect_timeout(
-            &([127, 0, 0, 1], running.port).into(),
-            Duration::from_secs(2),
-        );
+        // acorda o accept bloqueado (escutando em todas as interfaces, pela própria máquina)
+        let mut wake = running.address;
+        if wake.ip().is_unspecified() {
+            wake.set_ip(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        }
+        let _ = TcpStream::connect_timeout(&wake, Duration::from_secs(2));
         let _ = running.accept.join();
         self.flight.wait_idle(grace);
         self.flight.cut_connections();
@@ -315,7 +326,7 @@ impl HttpServer {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .map_or(self.port, |running| running.port)
+            .map_or(self.port, |running| running.address.port())
     }
 
     /// Passa `request` pela cadeia sem rede (o que o servidor faz depois de ler a conexão); pânico vira `on_failure`.

@@ -25,6 +25,8 @@ pub struct Config {
     pub database: String,
     /// Limite para abrir o TCP.
     pub connect_timeout: Duration,
+    /// Parâmetros de sessão enviados no startup (ex.: `search_path`), como um `SET` antes de tudo.
+    pub parameters: Vec<(String, String)>,
 }
 
 impl Config {
@@ -37,7 +39,15 @@ impl Config {
             password: password.to_owned(),
             database: database.to_owned(),
             connect_timeout: Duration::from_secs(5),
+            parameters: Vec::new(),
         }
+    }
+
+    /// Acrescenta o parâmetro de sessão `name` = `value`, enviado no startup.
+    #[must_use]
+    pub fn with_parameter(mut self, name: &str, value: &str) -> Self {
+        self.parameters.push((name.to_owned(), value.to_owned()));
+        self
     }
 }
 
@@ -85,12 +95,19 @@ impl Connection {
     }
 
     fn start(&mut self, config: &Config) -> SqlResult<()> {
-        let hello = protocol::startup(&[
+        let mut params: Vec<(&str, &str)> = vec![
             ("user", &config.user),
             ("database", &config.database),
             ("client_encoding", "UTF8"),
             ("TimeZone", "UTC"),
-        ]);
+        ];
+        params.extend(
+            config
+                .parameters
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        );
+        let hello = protocol::startup(&params);
         self.send(&hello)?;
         let mut scram: Option<Scram> = None;
         loop {
@@ -477,5 +494,16 @@ mod tests {
             ..config
         };
         assert!(Connection::connect(&wrong).is_err());
+    }
+
+    #[test]
+    fn sends_the_session_parameters_at_startup() {
+        let config = database_or_skip!().with_parameter("search_path", "\"com-hífen\", public");
+        let mut connection = Connection::connect(&config).unwrap();
+        let rows = connection.simple("show search_path").unwrap();
+        assert_eq!(
+            rows[0].get_at::<String>(0).unwrap(),
+            "\"com-hífen\", public"
+        );
     }
 }

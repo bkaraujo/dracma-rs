@@ -13,6 +13,7 @@ use crate::module::Lifecycle;
 use crate::protocol::http::server::Executor;
 use crate::protocol::http::{Filter, HttpServer, Limits, Method, Request, Response, Status};
 use crate::{debug, error};
+use std::net::IpAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -76,6 +77,7 @@ fn dispatch(router: &Router, request: &Request) -> Response {
 
 /// Configura um [`WebServer`].
 pub struct WebServerBuilder {
+    address: Option<IpAddr>,
     port: u16,
     router: Router,
     filters: Vec<Arc<dyn Filter>>,
@@ -113,6 +115,13 @@ impl WebServerBuilder {
         self
     }
 
+    /// O endereço em que escuta (padrão: todas as interfaces); `127.0.0.1` restringe à própria máquina.
+    #[must_use]
+    pub fn address(mut self, address: IpAddr) -> Self {
+        self.address = Some(address);
+        self
+    }
+
     /// O tamanho do pool de threads.
     #[must_use]
     pub fn threads(mut self, threads: usize) -> Self {
@@ -135,6 +144,9 @@ impl WebServerBuilder {
         })
         .on_failure(|_| WebResponse::internal_server_error())
         .executor(Arc::new(ThreadPool::new(self.threads, "web-server")) as Arc<dyn Executor>);
+        if let Some(address) = self.address {
+            http = http.address(address);
+        }
         if let Some(bytes) = self.max_body_size {
             http = http.max_body_size(bytes);
         }
@@ -166,6 +178,7 @@ impl WebServer {
     /// Começa a configurar um servidor.
     pub fn builder(port: u16) -> WebServerBuilder {
         WebServerBuilder {
+            address: None,
             port,
             router: Router::new(),
             filters: Vec::new(),

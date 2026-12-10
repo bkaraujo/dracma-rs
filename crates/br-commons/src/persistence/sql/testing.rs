@@ -4,15 +4,24 @@
 //! Sem runtime de contêiner (ou com `BR_TEST_DB=off`) os testes de banco são pulados com um aviso em `stderr`.
 //! O contêiner é único por processo de teste, numa porta livre de `127.0.0.1`, com `--rm`; um vigia de `sh` o remove
 //! quando o processo de teste termina. Cada teste usa o próprio banco (`create database`).
+//!
+//! Fora da biblioteca (feature `testing`), só [`new_database`] é pública: os testes de outros crates sobem o mesmo
+//! contêiner.
 
 use super::connection::{Config, Connection};
+#[cfg(test)]
 use super::protocol::{self, Body};
+#[cfg(test)]
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
+#[cfg(test)]
+use std::net::TcpStream;
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::thread::{self, JoinHandle};
+use std::thread;
+#[cfg(test)]
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 const IMAGE: &str = "docker.io/library/postgres:18";
@@ -98,7 +107,7 @@ fn server() -> Option<&'static Server> {
 }
 
 /// A configuração de um banco novo e vazio, ou `None` (teste pulado) sem contêiner.
-pub(crate) fn new_database() -> Option<Config> {
+pub fn new_database() -> Option<Config> {
     static COUNTER: AtomicU32 = AtomicU32::new(0);
     let server = server()?;
     let name = format!("t{}", COUNTER.fetch_add(1, Ordering::Relaxed));
@@ -115,6 +124,7 @@ pub(crate) fn new_database() -> Option<Config> {
 }
 
 /// Devolve a configuração de um banco novo, ou sai do teste (pulado) quando não há contêiner.
+#[cfg(test)]
 macro_rules! database_or_skip {
     () => {
         match $crate::persistence::sql::testing::new_database() {
@@ -123,15 +133,18 @@ macro_rules! database_or_skip {
         }
     };
 }
+#[cfg(test)]
 pub(crate) use database_or_skip;
 
 /// Servidor PostgreSQL falso: aceita uma conexão, responde ao startup e depois entrega uma resposta pronta a cada
 /// `Query` (`Q`) ou `Sync` (`S`) recebido. Dublê de teste para o que não precisa de banco real.
+#[cfg(test)]
 pub(crate) struct FakeServer {
     port: u16,
     handle: JoinHandle<()>,
 }
 
+#[cfg(test)]
 impl FakeServer {
     /// Responde ao startup com `AuthenticationOk` e `ReadyForQuery`, depois uma entrada de `replies` por pedido.
     pub(crate) fn serving(replies: Vec<Vec<u8>>) -> Self {
@@ -165,6 +178,7 @@ impl FakeServer {
     }
 }
 
+#[cfg(test)]
 fn serve(
     mut stream: TcpStream,
     startup_reply: Option<Vec<u8>>,
@@ -198,6 +212,7 @@ fn serve(
 }
 
 /// Um `ErrorResponse` (`S`everidade, `C`ódigo, `M`ensagem).
+#[cfg(test)]
 pub(crate) fn error(code: &str, message: &str) -> Vec<u8> {
     let mut body = Body::default();
     body.bytes(b"SERROR")
@@ -213,6 +228,7 @@ pub(crate) fn error(code: &str, message: &str) -> Vec<u8> {
 }
 
 /// Resposta pronta de um resultado de uma coluna `text` com as `values` (e `CommandComplete`/`ReadyForQuery`).
+#[cfg(test)]
 pub(crate) fn text_rows(column: &str, values: &[&str]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut head = Body::default();
@@ -238,6 +254,7 @@ pub(crate) fn text_rows(column: &str, values: &[&str]) -> Vec<u8> {
 }
 
 /// Um `DataSource` de `min`..`max` conexões no banco de `config`.
+#[cfg(test)]
 pub(crate) fn datasource(config: &Config, min: usize, max: usize) -> super::datasource::DataSource {
     super::datasource::DataSource::new(
         config.clone(),
