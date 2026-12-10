@@ -59,6 +59,8 @@ pub struct Shell {
     pub(crate) projects_page: RefCell<Option<crate::projects::Page>>,
     pub(crate) statement: RefCell<StatementUi>,
     pub(crate) entry_edit: RefCell<EntryEdit>,
+    /// A tela Importação: a aba, o lote em revisão e as escolhas das linhas.
+    pub(crate) import: RefCell<crate::importing::ImportUi>,
     theme: Cell<Theme>,
     font: Cell<u32>,
     font_sidebar: Cell<u32>,
@@ -433,6 +435,7 @@ pub fn build(app: Application, config: &Config) {
             projects_page: RefCell::new(None),
             statement: RefCell::new(StatementUi::default()),
             entry_edit: RefCell::new(EntryEdit::default()),
+            import: RefCell::new(crate::importing::ImportUi::default()),
             theme: Cell::new(theme),
             font: Cell::new(font),
             font_sidebar: Cell::new(font_sidebar),
@@ -727,8 +730,8 @@ impl Shell {
             Screen::Evolution | Screen::NetWorth => self.load_report(),
             Screen::Budget => self.load_budget(),
             Screen::Projects => self.load_projects(),
+            Screen::Import => self.load_import(),
             Screen::Settings => self.settings_page(),
-            screen => self.placeholder(screen),
         }
     }
 
@@ -999,24 +1002,6 @@ impl Shell {
                 .halign(Align::Start),
         );
         self.body.append(banner);
-    }
-
-    fn placeholder(&self, screen: Screen) {
-        let text = if screen.periodic() {
-            format!(
-                "{} de {}: em construção.",
-                screen.label(),
-                formats().month_long(self.period.get())
-            )
-        } else {
-            format!("{}: em construção.", screen.label())
-        };
-        self.body.append(Widget::label(&text).class("dr-muted"));
-        self.body.append(
-            Widget::label(&format!("API: {}/api{}", self.config.server, screen.path()))
-                .class("dr-small")
-                .class("dr-muted"),
-        );
     }
 }
 

@@ -227,3 +227,20 @@ scrolledwindow scrollbar.vertical slider:hover { background: alpha(@text, 0.55);
 .dr-budget-row { padding: 6px 6px; }
 .dr-budget-row label.dr-amount { font-size: 13px; }
 .dr-fact.dr-budget-ref { background: alpha(@accent, 0.14); }
+
+/* Importação: ícones da linha (Font Awesome), o ligado em destaque, linha desmarcada ou recusada, painéis e pendências. */
+.dr-glyph label { font-family: "Font Awesome 6 Free"; font-weight: 900; font-size: 13px; }
+.dr-on { background: @soft; }
+.dr-on label { color: @accent; }
+.dr-textlink { border: none; box-shadow: none; background: none; padding: 0; min-height: 0; }
+.dr-textlink label { color: @accent; font-size: 12px; }
+.dr-info, label.dr-info { color: @info; }
+.dr-chip-info { border-color: alpha(@info, 0.7); color: @info; border-radius: 10px; }
+.dr-chip-warn { border-color: alpha(@warn, 0.7); color: @warn; border-radius: 10px; }
+.dr-unmarked { opacity: 0.55; }
+.dr-invalid { background: alpha(@danger, 0.07); }
+.dr-panel { background: @soft; border-radius: 8px; padding: 10px 12px; }
+.dr-validations { border: 1px solid @warn; border-radius: 8px; padding: 8px 12px; }
+.dr-validations.dr-refused { border-color: @danger; }
+.dr-panel .dr-line-head { padding-left: 4px; padding-right: 4px; }
+.dr-line-error { margin: 0 0 8px 40px; }

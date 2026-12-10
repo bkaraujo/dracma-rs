@@ -164,6 +164,24 @@ unsafe extern "C" {
     fn g_list_model_get_item(list: Ptr, position: c_uint) -> Ptr;
     fn gdk_monitor_get_geometry(monitor: Ptr, geometry: *mut [c_int; 4]);
     fn gtk_style_context_add_provider_for_display(display: Ptr, provider: Ptr, priority: c_uint);
+    fn gtk_entry_set_visibility(entry: Ptr, visible: c_int);
+    fn gtk_widget_get_root(widget: Ptr) -> Ptr;
+    fn gtk_file_dialog_new() -> Ptr;
+    fn gtk_file_dialog_set_title(dialog: Ptr, title: *const c_char);
+    fn gtk_file_dialog_set_modal(dialog: Ptr, modal: c_int);
+    fn gtk_file_dialog_set_default_filter(dialog: Ptr, filter: Ptr);
+    fn gtk_file_dialog_open(
+        dialog: Ptr,
+        parent: Ptr,
+        cancellable: Ptr,
+        callback: unsafe extern "C" fn(Ptr, Ptr, Ptr),
+        data: Ptr,
+    );
+    fn gtk_file_dialog_open_finish(dialog: Ptr, result: Ptr, error: *mut Ptr) -> Ptr;
+    fn gtk_file_filter_new() -> Ptr;
+    fn gtk_file_filter_set_name(filter: Ptr, name: *const c_char);
+    fn gtk_file_filter_add_suffix(filter: Ptr, suffix: *const c_char);
+    fn g_file_get_path(file: Ptr) -> *mut c_char;
 }
 
 #[link(name = "fontconfig")]
@@ -305,6 +323,39 @@ unsafe extern "C" fn on_close(window: Ptr, data: Ptr) -> c_int {
     0
 }
 
+type FileChosen = Box<dyn FnOnce(Option<std::path::PathBuf>)>;
+
+unsafe extern "C" fn on_file_chosen(dialog: Ptr, result: Ptr, data: Ptr) {
+    // SAFETY: `data` veio de `Box::into_raw` em `choose_file` e só chega aqui uma vez.
+    let callback = unsafe { Box::from_raw(data.cast::<FileChosen>()) };
+    let mut error: Ptr = ptr::null_mut();
+    // SAFETY: `dialog` é o diálogo de `choose_file` e `result` o resultado da abertura; o arquivo devolvido e o texto do
+    // caminho são nossos (soltos aqui); cancelar devolve nulo com um `GError`, liberado aqui; a referência ao diálogo, criada
+    // em `choose_file`, é solta no fim.
+    let path = unsafe {
+        let file = gtk_file_dialog_open_finish(dialog, result, &raw mut error);
+        if !error.is_null() {
+            g_error_free(error);
+        }
+        let path = if file.is_null() {
+            None
+        } else {
+            let raw = g_file_get_path(file);
+            g_object_unref(file);
+            if raw.is_null() {
+                None
+            } else {
+                let path = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
+                g_free(raw.cast());
+                Some(std::path::PathBuf::from(path))
+            }
+        };
+        g_object_unref(dialog);
+        path
+    };
+    guarded("arquivo escolhido", || (*callback)(path));
+}
+
 unsafe extern "C" fn on_tick(data: Ptr) -> c_int {
     // SAFETY: `data` é o `Box<Tick>` entregue em `every`; só esta função o usa, na thread principal.
     let callback = unsafe { &mut *data.cast::<Tick>() };
@@ -428,6 +479,48 @@ impl Widget {
             gtk_editable_set_max_width_chars(self.0, n);
         }
         self
+    }
+
+    /// Esconde o que se digita no campo (`entry`), como numa senha.
+    #[must_use]
+    pub fn masked(self) -> Self {
+        // SAFETY: `self` é um campo vivo.
+        unsafe { gtk_entry_set_visibility(self.0, 0) };
+        self
+    }
+
+    /// Abre o diálogo de escolher um arquivo, sobre a janela deste widget. `filter` nomeia o filtro e as extensões aceitas
+    /// (sem o ponto); `chosen` recebe o caminho escolhido, ou `None` se o usuário cancelou.
+    pub fn choose_file(
+        self,
+        title: &str,
+        filter: (&str, &[&str]),
+        chosen: impl FnOnce(Option<std::path::PathBuf>) + 'static,
+    ) {
+        let (title, name) = (text(title), text(filter.0));
+        let callback: Box<FileChosen> = Box::new(Box::new(chosen));
+        // SAFETY: o diálogo e o filtro são novos; o diálogo copia o título e guarda a própria referência ao filtro, então
+        // soltamos a nossa; a referência ao diálogo é solta em `on_file_chosen`, que também libera `callback`.
+        unsafe {
+            let dialog = gtk_file_dialog_new();
+            gtk_file_dialog_set_title(dialog, title.as_ptr());
+            gtk_file_dialog_set_modal(dialog, 1);
+            let files = gtk_file_filter_new();
+            gtk_file_filter_set_name(files, name.as_ptr());
+            for suffix in filter.1 {
+                let suffix = text(suffix);
+                gtk_file_filter_add_suffix(files, suffix.as_ptr());
+            }
+            gtk_file_dialog_set_default_filter(dialog, files);
+            g_object_unref(files);
+            gtk_file_dialog_open(
+                dialog,
+                gtk_widget_get_root(self.0),
+                ptr::null_mut(),
+                on_file_chosen,
+                Box::into_raw(callback).cast(),
+            );
+        }
     }
 
     /// Área de texto de várias linhas, com quebra por palavra.

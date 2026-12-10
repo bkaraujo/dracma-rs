@@ -32,6 +32,10 @@ botão leva o código do glifo e a classe da fonte (`dr-fa` na barra lateral; `d
 | Patrimônio | `scale-balanced` | `\u{f24e}` | barra lateral |
 | Importação | `file-import` | `\u{f56f}` | barra lateral |
 | Configuração | `gear` | `\u{f013}` | barra lateral |
+| Vincular a projeto | `link` | `\u{f0c1}` (`solid::LINK`) | linha da revisão da importação |
+| Estorno | `rotate-left` | `\u{f2ea}` (`solid::ROTATE_LEFT`) | linha da revisão da importação |
+| Regra de categoria | `flag` | `\u{f024}` (`solid::FLAG`) | linha da revisão da importação |
+| Fechar painel | `xmark` | `\u{f00d}` (`solid::XMARK`) | painéis abaixo da linha da importação |
 
 ### O lápis é o padrão de edição
 
@@ -126,6 +130,30 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 - **Validação** segue o `docs/CRUD.md`: o erro do servidor aparece logo abaixo do seu campo (reaproveita `accounts::field`), o
   geral no topo, e o digitado não se perde. Aceito, avisa e **lê de novo**: a tela mostra o valor como ficou gravado e os novos
   tempos passam a valer na hora.
+
+## Importação
+
+- **Duas abas** (`importing.rs`, `rules.rs`), como na web: "Importar arquivo" e "Regras de categoria". A aba, o lote em revisão
+  e a conta escolhida ficam guardados enquanto o aplicativo está aberto (não vão para o `config.yaml`).
+- **Arquivo:** "Escolher arquivo…" abre o diálogo de arquivo do GTK (`Widget::choose_file`, filtro PDF/CSV); a senha do PDF é
+  um campo mascarado, nunca guardada. "Ler arquivo" envia em `multipart/form-data` (`Api::upload`); a recusa aparece no cartão.
+- **Revisão:** cabeçalho com a origem do documento e a CONTA (trocar lê o lote de novo e descarta as escolhas); selos da
+  conferência do total (verde confere, vermelho não, neutro sem total) e o quadro "Antes de importar" (borda âmbar; recusa do
+  servidor, vermelha). Colunas: ✓, DATA, LANÇAMENTO (nome, selo de quem propôs a categoria, projeto vinculado e "▸ N nome(s)
+  usado(s) antes"), DESCRIÇÃO, CATEGORIA, VALOR, AÇÕES, SITUAÇÃO.
+- **Ações da linha:** vincular a projeto (`link`), estorno (`rotate-left`) e regra (`flag`); o ícone ligado fica em destaque
+  (`dr-on`). Cada um abre um painel abaixo da linha (só um aberto por vez; o `xmark` fecha): nomes usados antes (clicar
+  escolhe a categoria; as descrições dadas antes preenchem a descrição), projeto e item (o item vincula e fecha; "Nenhum
+  projeto" desvincula), e a compra estornada (a primeira linha, "Não é estorno", desfaz). A regra abre uma janela.
+- **Linhas já importadas ou de mês fechado** ficam só de leitura, apagadas, com o motivo na dica; desmarcada, a linha fica
+  esmaecida e a situação diz "Não importar".
+- **Importar** envia `linha.N.*`; aceito, o aviso e a revisão lida de novo; recusado, o erro vai ao lado de cada linha e no
+  quadro do topo. "Cancelar" larga o lote e volta ao arquivo, sem gravar nada. Lote que não existe mais volta ao arquivo com
+  o aviso.
+- **Regras (aba):** a categoria e "Nome começa com" no alto (Enter inclui); abaixo, as categorias com regras (com a contagem)
+  e os prefixos da escolhida, cada um com lápis e lixeira; "Excluir todos" apaga os da categoria. As exclusões confirmam em
+  janela (Esc cancela). **Regras (janela sobre a revisão):** a regra nova vem preenchida com o nome da linha sem a parcela
+  (`03/10`); criada, a janela fecha e a linha passa a usá-la e à categoria dela.
 
 ## Barra lateral
 

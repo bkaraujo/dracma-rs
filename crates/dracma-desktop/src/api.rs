@@ -383,6 +383,58 @@ impl Api {
         tree.ok_or_else(|| ApiError::Malformed("corpo vazio".to_owned()))
     }
 
+    /// `POST /api{path}` em `multipart/form-data`: o arquivo `file` (nome e conteúdo) no campo `field` e os campos de texto
+    /// `fields`. Devolve o corpo da resposta aceita (a importação devolve o lote lido).
+    ///
+    /// # Errors
+    /// [`WriteError::Refused`] se o servidor recusou (422, com o erro de cada campo); [`WriteError::Failed`] nos demais casos.
+    pub fn upload(
+        &self,
+        path: &str,
+        field: &str,
+        file: (&str, &[u8]),
+        fields: &[(&str, &str)],
+    ) -> Result<Node, WriteError> {
+        let (body, boundary) = multipart(field, file, fields);
+        let response = self
+            .client
+            .clone()
+            .timeout(Duration::from_secs(60))
+            .send(
+                "POST",
+                &format!("{}/api{path}", self.base),
+                &[(
+                    "Content-Type",
+                    &format!("multipart/form-data; boundary={boundary}"),
+                )],
+                &body,
+            )
+            .map_err(|e| WriteError::Failed(ApiError::Offline(e)))?;
+        let status = response.status();
+        let tree = json::tree(&response.text()).ok().flatten();
+        if status == 422 {
+            let errors = tree
+                .as_ref()
+                .and_then(|tree| tree.get("errors"))
+                .and_then(Node::as_map)
+                .map(|map| {
+                    map.iter()
+                        .filter_map(|(key, value)| Some((key.to_owned(), value.scalar_text()?)))
+                        .collect()
+                })
+                .unwrap_or_default();
+            return Err(WriteError::Refused(errors));
+        }
+        match tree {
+            Some(tree) if (200..300).contains(&status) => Ok(tree),
+            tree => Err(WriteError::Failed(ApiError::Refused {
+                status,
+                title: response.reason().to_owned(),
+                detail: text_of(tree.as_ref(), "detail"),
+            })),
+        }
+    }
+
     /// `GET /api/contas`: o plano de contas em ordem de árvore.
     ///
     /// # Errors
@@ -909,7 +961,49 @@ fn entry_of(tree: &Node) -> Entry {
     }
 }
 
-fn money_of(node: Option<&Node>) -> Money {
+/// O corpo `multipart/form-data` (RFC 7578) com o arquivo e os campos, e a fronteira usada.
+fn multipart(field: &str, file: (&str, &[u8]), fields: &[(&str, &str)]) -> (Vec<u8>, String) {
+    // A fronteira não pode aparecer no conteúdo: tenta outra até não aparecer.
+    let mut seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_nanos());
+    let boundary = loop {
+        let candidate = format!("----dracma{seed:x}");
+        if !file
+            .1
+            .windows(candidate.len())
+            .any(|window| window == candidate.as_bytes())
+        {
+            break candidate;
+        }
+        seed = seed.wrapping_mul(31).wrapping_add(7);
+    };
+    // Aspas e quebras de linha num nome quebrariam o cabeçalho da parte.
+    let quoted = |text: &str| text.replace(['"', '\r', '\n'], "_");
+    let mut body = Vec::with_capacity(file.1.len() + 512);
+    for (name, value) in fields {
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n{value}\r\n",
+                quoted(name)
+            )
+            .as_bytes(),
+        );
+    }
+    body.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: application/octet-stream\r\n\r\n",
+            quoted(field),
+            quoted(file.0)
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(file.1);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    (body, boundary)
+}
+
+pub(crate) fn money_of(node: Option<&Node>) -> Money {
     let value = text_of(node, "value");
     Money {
         text: text_of(node, "text"),
@@ -1396,5 +1490,20 @@ mod tests {
             write,
             Err(WriteError::Failed(ApiError::Offline(_)))
         ));
+    }
+}
+
+#[cfg(test)]
+mod multipart_tests {
+    use super::multipart;
+
+    #[test]
+    fn the_body_has_the_fields_and_the_file_between_boundaries() {
+        let (body, boundary) = multipart("arquivo", ("a\"b.csv", b"x,y\r\n"), &[("senha", "")]);
+        let text = String::from_utf8(body).unwrap_or_default();
+        assert!(text.starts_with(&format!("--{boundary}\r\n")));
+        assert!(text.contains("name=\"senha\"\r\n\r\n\r\n"));
+        assert!(text.contains("name=\"arquivo\"; filename=\"a_b.csv\""));
+        assert!(text.ends_with(&format!("x,y\r\n\r\n--{boundary}--\r\n")));
     }
 }
