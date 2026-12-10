@@ -272,11 +272,7 @@ impl Shell {
             if let Some(toggle) = row.toggle {
                 // Filtrando, as setas somem: a árvore mostra o que casa, não o que está aberto.
                 toggle.set_visible(!filtering);
-                toggle.set_label(if view.open.contains(&row.account.id) {
-                    "▾"
-                } else {
-                    "▸"
-                });
+                tree::show_open(toggle, view.open.contains(&row.account.id));
             }
         }
         if let Some(empty) = view.empty {
@@ -312,17 +308,19 @@ impl Shell {
         row.append(Widget::label("").min_width(i32::try_from(account.depth * 22).unwrap_or(0)));
 
         let id = account.id.clone();
-        let toggle = account.branch.then(|| {
+        let toggle = {
             let id = id.clone();
-            action(&self.me, "▸", move |shell| shell.toggle_account(&id))
-                .flat()
-                .class("dr-toggle")
-                .tooltip(&format!("Abrir ou fechar {}", account.label))
-        });
-        match toggle {
-            Some(toggle) => row.append(toggle),
-            None => row.append(Widget::label("").min_width(26)),
-        }
+            tree::expander(
+                &self.me,
+                row,
+                row,
+                account.branch,
+                &account.label,
+                move |shell| {
+                    shell.toggle_account(&id);
+                },
+            )
+        };
         let click = id.clone();
         let mut name = action(&self.me, &account.label, move |shell| {
             shell.toggle_account(&click)

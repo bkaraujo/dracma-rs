@@ -429,17 +429,17 @@ impl Shell {
                 });
         let name = Widget::hbox(0).min_width(scale(R_LABEL));
         name.append(Widget::label("").min_width(i32::try_from(data.depth * 18).unwrap_or(0)));
-        let toggle = data.branch.then(|| {
-            let id = data.id.clone();
-            action(&self.me, "▸", move |shell| shell.toggle_report_row(&id))
-                .flat()
-                .class("dr-toggle")
-                .tooltip(&format!("Abrir ou fechar {}", data.label))
-        });
-        match toggle {
-            Some(toggle) => name.append(toggle),
-            None => name.append(Widget::label("").min_width(26)),
-        }
+        let id = data.id.clone();
+        let toggle = tree::expander(
+            &self.me,
+            row,
+            name,
+            data.branch,
+            &data.label,
+            move |shell| {
+                shell.toggle_report_row(&id);
+            },
+        );
         name.append(Widget::label(&data.label).left().expand(true, false));
         row.append(name);
         for cell in &data.cells {
@@ -461,11 +461,7 @@ impl Shell {
         for (row, visible) in view.rows.iter().zip(&shown) {
             row.row.set_visible(*visible);
             if let Some(toggle) = row.toggle {
-                toggle.set_label(if view.open.contains(&row.account.id) {
-                    "▾"
-                } else {
-                    "▸"
-                });
+                tree::show_open(toggle, view.open.contains(&row.account.id));
             }
         }
     }
