@@ -1,8 +1,9 @@
 //! A tela Configuração: os tempos da interface (aviso e destaque da linha editada), em segundos, como na web.
 
+use crate::accounts::{field, general_error};
 use crate::api::{Level, Settings, WriteError};
-use crate::shell::{FontArea, Shell, action};
-use crate::ui::{HIGHLIGHT_SECONDS, TOAST_SECONDS};
+use crate::shell::{FontArea, Shell, action, scale};
+use crate::ui::{HIGHLIGHT_SECONDS, TOAST_SECONDS, W_SETTING};
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::warn;
 use std::collections::HashMap;
@@ -157,7 +158,8 @@ impl Shell {
         row
     }
 
-    /// O formulário: explicação, dois campos numéricos com o erro ao lado, e Salvar.
+    /// O formulário, como na web: explicação, os dois tempos lado a lado (cada erro logo abaixo do seu campo, o geral no
+    /// topo) e Salvar. Enter em qualquer campo também salva.
     fn settings_form(
         &self,
         settings: &Settings,
@@ -165,27 +167,27 @@ impl Shell {
         errors: &HashMap<String, String>,
     ) {
         let card = Widget::vbox(12).class("dr-settings").halign(Align::Start);
-        card.append(Widget::label("Tempos da interface, em segundos.").class("dr-muted"));
+        card.append(
+            Widget::label("Tempos da interface, em segundos.")
+                .class("dr-muted")
+                .left(),
+        );
+        general_error(card, errors);
         let range = format!("de {} a {}", settings.min, settings.max);
+        let pair = Widget::hbox(12);
         let mut entries = Vec::new();
         for (name, label) in [
             ("aviso", "Tempo de exibição do aviso"),
             ("destaque", "Tempo de destaque da linha editada"),
         ] {
-            let entry = Widget::entry(&range).min_width(120).halign(Align::Start);
+            let entry = Widget::entry(&range)
+                .min_width(scale(W_SETTING))
+                .tooltip(&format!("Segundos, {range}"));
             entry.set_entry_text(values.get(name).map_or("", String::as_str));
-            let column = Widget::vbox(4);
-            column.append(Widget::label(label).class("dr-field-label"));
-            column.append(entry);
-            if let Some(error) = errors.get(name) {
-                column.append(Widget::label(error).class("dr-error").wrap());
-            }
-            card.append(column);
+            pair.append(field(label, entry, errors.get(name)));
             entries.push((name, entry));
         }
-        if let Some(error) = errors.get("") {
-            card.append(Widget::label(error).class("dr-error").wrap());
-        }
+        card.append(pair);
         let (me, saved) = (self.me.clone(), settings.clone());
         let fields = entries.clone();
         let send: Rc<dyn Fn()> = Rc::new(move || {
@@ -208,7 +210,8 @@ impl Shell {
         self.body.append(card);
     }
 
-    /// Envia; recusado, o formulário volta com os erros e o digitado. Aceito, avisa e passa a valer na hora.
+    /// Envia; recusado, o formulário volta com os erros ao lado dos campos e o digitado. Aceito, avisa e lê de novo: os tempos
+    /// gravados passam a valer na hora.
     fn save_settings(&self, settings: Settings, sent: HashMap<String, String>) {
         if self.busy.replace(true) {
             return;
@@ -227,17 +230,9 @@ impl Shell {
                 shell.busy.set(false);
                 match result {
                     Ok(written) => {
-                        shell.toast_seconds.set(
-                            sent.get("aviso")
-                                .and_then(|v| v.trim().parse().ok())
-                                .unwrap_or(TOAST_SECONDS),
-                        );
-                        shell.highlight_seconds.set(
-                            sent.get("destaque")
-                                .and_then(|v| v.trim().parse().ok())
-                                .unwrap_or(HIGHLIGHT_SECONDS),
-                        );
+                        // Como na web: lê de novo, e a tela mostra (e passa a usar) os tempos como ficaram gravados.
                         shell.toast(written.notice.level, &written.notice.text);
+                        shell.settings_page();
                     }
                     Err(WriteError::Refused(errors)) => {
                         shell.draw_tabs();

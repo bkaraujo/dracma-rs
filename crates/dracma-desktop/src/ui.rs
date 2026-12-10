@@ -27,6 +27,8 @@ pub const SLOT: i32 = 28;
 pub const ERROR_LINE: i32 = 20;
 /// O texto do "escolha" que abre as listas dos formulários.
 pub const CHOOSE: &str = "Escolha…";
+/// Largura de cada campo de tempo da Configuração, em px (como na web).
+pub const W_SETTING: i32 = 246;
 
 // Colunas do lançamento (larguras em px)
 pub const W_DAY: i32 = 110;

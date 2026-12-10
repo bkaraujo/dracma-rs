@@ -116,6 +116,16 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
   perde, Esc cancela só as confirmações de exclusão. Na edição do item, "Desvincular" tira um lançamento do item na hora e a tela
   atrás se atualiza.
 
+## Configuração
+
+- **Abas:** Info (servidor, origem do endereço e tamanho das fontes, gravados no `config.yaml`) e Toast (os tempos do servidor,
+  `GET/POST /api/configuracao`).
+- **Toast, como na web:** a explicação, os dois tempos (aviso e destaque da linha editada) **lado a lado**, e Salvar; Enter em
+  qualquer campo também salva. O intervalo aceito (`min`/`max` do servidor) vai no texto de ajuda e na dica do campo.
+- **Validação** segue o `docs/CRUD.md`: o erro do servidor aparece logo abaixo do seu campo (reaproveita `accounts::field`), o
+  geral no topo, e o digitado não se perde. Aceito, avisa e **lê de novo**: a tela mostra o valor como ficou gravado e os novos
+  tempos passam a valer na hora.
+
 ## Barra lateral
 
 - Cada item é **ícone + nome**, alinhado à esquerda; Configuração fica embaixo, com o seletor de tema.
