@@ -5,9 +5,9 @@
 //! mês fechado nenhum lançamento pode ser incluído, alterado ou excluído: as telas leem de novo e mostram as ações bloqueadas
 //! com o motivo (o servidor manda o `locked` de cada linha).
 
-use crate::accounts::{field, general_error};
-use crate::api::{Api, ApiError, Level, WriteError, text_of};
+use crate::client::{Api, ApiError, Level, WriteError, text_of};
 use crate::shell::{Shell, action};
+use crate::views::accounts::{field, general_error};
 use br_commons::chrono::{self, YearMonth};
 use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{Align, Widget};

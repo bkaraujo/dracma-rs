@@ -4,19 +4,19 @@
 //! trabalho; o resultado volta por um canal que um temporizador do laço principal recolhe. Cada carga leva um número de geração:
 //! resposta de uma geração antiga (o usuário já trocou de tela) é descartada.
 
-use crate::accounts::AccountsView;
-use crate::api::{Api, ApiError, Level};
-use crate::budget::BudgetView;
+use crate::client::{Api, ApiError, Level};
 use crate::config::Config;
-use crate::entry::EntryEdit;
-use crate::reports::ReportsView;
 use crate::screen::Screen;
-use crate::settings;
-use crate::statement::StatementUi;
 use crate::theme::{self, Theme};
 use crate::ui::{
     FONT_DEFAULT, FONT_RANGE, HEAD_SIDE, HIGHLIGHT_SECONDS, TOAST_LIMIT, TOAST_SECONDS, TOAST_WIDTH,
 };
+use crate::views::accounts::AccountsView;
+use crate::views::budget::BudgetView;
+use crate::views::entry::EntryEdit;
+use crate::views::reports::ReportsView;
+use crate::views::settings;
+use crate::views::statement::StatementUi;
 use br_commons::chrono::{self, YearMonth};
 use br_commons::gui::gtk::{self, Align, Application, Modifiers, Stylesheet, Widget, key};
 use br_commons::locale::Locale;
@@ -56,11 +56,11 @@ pub struct Shell {
     pub(crate) projects_snapshot: Cell<bool>,
     /// Os grupos abertos da lista de projetos e a última página lida (a lista se redesenha sem ir ao servidor).
     pub(crate) projects_open: RefCell<std::collections::HashSet<String>>,
-    pub(crate) projects_page: RefCell<Option<crate::projects::Page>>,
+    pub(crate) projects_page: RefCell<Option<crate::client::projects::Page>>,
     pub(crate) statement: RefCell<StatementUi>,
     pub(crate) entry_edit: RefCell<EntryEdit>,
     /// A tela Importação: a aba, o lote em revisão e as escolhas das linhas.
-    pub(crate) import: RefCell<crate::importing::ImportUi>,
+    pub(crate) import: RefCell<crate::views::importing::ImportUi>,
     theme: Cell<Theme>,
     font: Cell<u32>,
     font_sidebar: Cell<u32>,
@@ -81,7 +81,7 @@ pub struct Shell {
     pub(crate) body: Widget,
     pub(crate) scroller: Widget,
     /// O cadeado do fechamento de posição, ao lado da marca.
-    pub(crate) lock: crate::closing::Lock,
+    pub(crate) lock: crate::views::closing::Lock,
     picker: Picker,
     dialog: Dialog,
     toast: Toast,
@@ -333,7 +333,7 @@ pub fn build(app: Application, config: &Config) {
             brand.append(icon.valign(Align::Center));
         }
         brand.append(Widget::label("DRACMA").class("dr-brand-name"));
-        let lock = crate::closing::lock_button(weak);
+        let lock = crate::views::closing::lock_button(weak);
         brand.append(lock.button);
         sidebar.append(brand);
         // "Lançar" de qualquer tela (o botão do cabeçalho fixo da web, UI-10, UI-53).
@@ -435,7 +435,7 @@ pub fn build(app: Application, config: &Config) {
             projects_page: RefCell::new(None),
             statement: RefCell::new(StatementUi::default()),
             entry_edit: RefCell::new(EntryEdit::default()),
-            import: RefCell::new(crate::importing::ImportUi::default()),
+            import: RefCell::new(crate::views::importing::ImportUi::default()),
             theme: Cell::new(theme),
             font: Cell::new(font),
             font_sidebar: Cell::new(font_sidebar),

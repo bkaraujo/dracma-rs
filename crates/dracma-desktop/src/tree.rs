@@ -1,6 +1,6 @@
 //! A árvore do plano de contas: quais linhas aparecem, dados os grupos abertos e o filtro (regras do `tree.js` da web).
 
-use crate::api::Account;
+use crate::client::Account;
 use br_commons::text;
 use std::collections::{HashMap, HashSet};
 
@@ -82,7 +82,7 @@ pub fn ancestors(accounts: &[Account], id: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::Freeze;
+    use crate::client::Freeze;
 
     fn account(id: &str, parent: &str, depth: usize, label: &str) -> Account {
         Account {

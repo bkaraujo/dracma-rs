@@ -4,7 +4,7 @@
 //! O endereço da seleção é o que a API usa: os ids das contas marcadas, 16 bytes cada, em base64 URL-safe sem preenchimento; nenhuma, `0`.
 //! Marcar ou desmarcar lê só o extrato (a lista de contas fica como está), com espera de 300 ms para juntar cliques seguidos.
 
-use crate::api::{Badge, Ledger, Line, Mark, Money, StatementView, Summary};
+use crate::client::{Badge, Ledger, Line, Mark, Money, StatementView, Summary};
 use crate::shell::Shell;
 use crate::ui;
 use br_commons::crypto::base64_encode;
@@ -293,7 +293,7 @@ impl Shell {
                     }
                     Err(error) => {
                         warn!("falha na API: {error}");
-                        shell.toast(crate::api::Level::Error, &error.to_string());
+                        shell.toast(crate::client::Level::Error, &error.to_string());
                     }
                 }
             },

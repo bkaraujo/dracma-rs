@@ -1,7 +1,7 @@
 //! O lançamento: a tela de detalhes (aberta pelo lápis da linha do extrato) e a exclusão em janela modal (`entry-details.js`,
 //! `entry.js` da web). A tela de detalhes é uma sub-tela do Extrato: "Voltar ao extrato" retorna com a seleção de contas.
 
-use crate::api::{ApiError, Entry, Leg, Level, Opt, Reversal, WriteError, Written};
+use crate::client::{ApiError, Entry, Leg, Level, Opt, Reversal, WriteError, Written};
 use crate::shell::{Shell, action};
 use crate::ui;
 use crate::ui::{GAP_ACT, W_ACC, W_ACT, W_AMT, W_DAY, W_INST, W_MEMO, W_PAID, W_PROJ};

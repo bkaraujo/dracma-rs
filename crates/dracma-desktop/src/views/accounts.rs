@@ -5,7 +5,7 @@
 //! editar, excluir); janelas que não fecham por clique fora; erros ao lado do campo sem perder o digitado; exclusão que diz o
 //! impacto e pede a conta de destino dos lançamentos; aviso após cada gravação e a linha gravada em destaque por um instante.
 
-use crate::api::{Account, ApiError, Deletion, Form, Freeze, Level, WriteError, Written};
+use crate::client::{Account, ApiError, Deletion, Form, Freeze, Level, WriteError, Written};
 use crate::prefs;
 use crate::shell::{Shell, action};
 use crate::tree;
@@ -687,9 +687,9 @@ impl Shell {
             | "link-none" => {
                 let delete = step == "entry-delete";
                 let mode = match step {
-                    "entry-edit" => crate::entry::Mode::Edit,
-                    "entry-reverse" => crate::entry::Mode::Reverse,
-                    _ => crate::entry::Mode::View,
+                    "entry-edit" => crate::views::entry::Mode::Edit,
+                    "entry-reverse" => crate::views::entry::Mode::Reverse,
+                    _ => crate::views::entry::Mode::View,
                 };
                 self.show(crate::screen::Screen::Statement);
                 self.move_period(-1);
@@ -736,7 +736,8 @@ impl Shell {
             }
             "settings" => self.show(crate::screen::Screen::Settings),
             "settings-toast" => {
-                self.settings_tab.set(crate::settings::SettingsTab::Toast);
+                self.settings_tab
+                    .set(crate::views::settings::SettingsTab::Toast);
                 self.show(crate::screen::Screen::Settings);
             }
             "toast" => {

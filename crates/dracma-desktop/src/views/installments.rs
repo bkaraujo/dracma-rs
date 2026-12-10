@@ -3,7 +3,7 @@
 //!
 //! A tabela é a mesma do extrato; clicar numa linha abre o lançamento, e o Voltar dele traz de volta a esta tela.
 
-use crate::api::{Installments, Money};
+use crate::client::{Installments, Money};
 use crate::screen::Screen;
 use crate::shell::Shell;
 use br_commons::gui::gtk::{Align, Widget};
@@ -101,7 +101,7 @@ impl Shell {
         ));
         totals.append(total("Total a pagar", &money(&view.to_pay, "dr-t-rest")));
         self.body.append(totals);
-        let table = crate::statement::lines_table(&self.me, &view.lines, &view.empty);
+        let table = crate::views::statement::lines_table(&self.me, &view.lines, &view.empty);
         self.body
             .append(Widget::scrolled_bar(table).expand(true, true));
     }

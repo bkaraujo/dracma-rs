@@ -1,9 +1,9 @@
 //! A tela Configuração: os tempos da interface (aviso e destaque da linha editada), em segundos, como na web.
 
-use crate::accounts::{field, general_error};
-use crate::api::{Level, Settings, WriteError};
+use crate::client::{Level, Settings, WriteError};
 use crate::shell::{FontArea, Shell, action, scale};
 use crate::ui::{HIGHLIGHT_SECONDS, TOAST_SECONDS, W_SETTING};
+use crate::views::accounts::{field, general_error};
 use br_commons::gui::gtk::{Align, Widget};
 use br_commons::warn;
 use std::collections::HashMap;

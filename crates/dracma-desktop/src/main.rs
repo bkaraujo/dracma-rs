@@ -1,27 +1,15 @@
 //! Aplicação desktop GTK 4 do DRACMA, cliente HTTP da API JSON.
 
-mod accounts;
-mod api;
-mod budget;
-mod closing;
+mod client;
 mod config;
-mod entry;
 mod font;
-mod importing;
-mod installments;
-mod link;
-mod new_entry;
 mod prefs;
-mod projects;
-mod reports;
-mod rules;
 mod screen;
-mod settings;
 mod shell;
-mod statement;
 mod theme;
 mod tree;
 mod ui;
+mod views;
 
 use br_commons::gui::gtk;
 use br_commons::logger;

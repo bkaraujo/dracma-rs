@@ -6,6 +6,28 @@ tela. Ele complementa [`CRUD.md`](CRUD.md), que descreve as operações de cadas
 
 Telas de referência: **Plano de Contas** (árvore), **Extrato** e **Parcelamentos** (tabela de lançamentos).
 
+## Organização do código
+
+- **`views/`**: uma tela (ou janela) por módulo — o que ela desenha e como reage. Nada de HTTP nem de leitura de JSON aqui.
+- **`client.rs`** (e `client/<tela>.rs`): a conversa com o servidor — `Api` (GET/POST/upload, erros e recusas), os tipos que a
+  API manda e a leitura do JSON (`*_of`), e o que se envia ao gravar. Teste a leitura do JSON junto dela, em `client/`.
+- **`ui.rs`**: as constantes e os **componentes reutilizáveis**; antes de montar um widget numa tela, veja se ele já existe:
+
+| Componente | Para quê |
+|---|---|
+| `ui::edit_button(tip, run)` | o lápis de editar (amarelo, `dr-edit`) |
+| `ui::trash_button(tip, run)` | a lixeira de excluir (vermelha, `dr-trash`) |
+| `ui::icon_button(glyph, tip, run)` | outro botão de ícone (`dr-icon`) |
+| `ui::blocked(button, reason)` | bloqueia o botão, visível e esmaecido, com o motivo na dica |
+| `ui::on_shell(&me, \|shell\| …)` | o clique que age sobre a tela (o `Shell`) |
+| `ui::dropdown` / `ui::picked` | lista suspensa de opções, e o valor escolhido |
+| `ui::choose_dropdown` / `ui::chosen` | a mesma, com "Escolha…" na frente |
+| `ui::expander(row, into, branch, label, toggle)` / `ui::show_open` | o abre/fecha de uma linha de árvore: a seta e o clique na linha toda |
+
+  Componente que mais de uma tela usaria entra em `ui.rs`, não copiado entre telas.
+- **`shell.rs`**: a moldura (barra lateral, troca de tela, avisos, janelas modais); `tree.rs`, `theme.rs`, `prefs.rs`,
+  `config.rs`: regras da árvore, temas, preferências e configuração local.
+
 ## Ícones
 
 Os ícones são da **Font Awesome Free (sólida)**, a mesma da web. A fonte vai embutida no executável
@@ -64,7 +86,7 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 
 ## Tabelas de lançamentos (Extrato e Parcelamentos)
 
-- **Uma só tabela** (`statement::lines_table`) serve às duas telas. Colunas: DATA, CONTA, DESCRIÇÃO, VALOR e as ações.
+- **Uma só tabela** (`views::statement::lines_table`) serve às duas telas. Colunas: DATA, CONTA, DESCRIÇÃO, VALOR e as ações.
 - **Clicar na linha abre o lançamento**, e o "Voltar" (ou Esc / Alt+←) traz de volta à tela de origem.
 - **Ação da linha:** só a lixeira, no Extrato e nos Parcelamentos. Não há lápis: editar se faz nos detalhes do lançamento,
   que a linha abre ao ser clicada.
@@ -83,11 +105,13 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 
 ## Relatórios (Evolução e Patrimônio)
 
-- **Uma só grade em árvore** (`reports.rs`) serve às duas telas: conta, um valor por mês e, no fim, o total (Evolução: total e
+- **Uma só grade em árvore** (`views/reports.rs`) serve às duas telas: conta, um valor por mês e, no fim, o total (Evolução: total e
   média; Patrimônio: variação). A linha "PATRIMÔNIO LÍQUIDO" abre o Patrimônio.
 - **Filtros no cabeçalho, à direita:** ANO, MÊS e MESES; na Evolução, também "Considerar planejados". Mudar qualquer um lê o
   relatório de novo. O padrão vem do servidor.
-- **Grupos:** as raízes (Receita e Despesa; Ativo e Passivo) abrem na primeira vez; cada tela lembra os seus grupos abertos
+- **Grupos:** clicar em qualquer ponto da linha de um grupo (ou na seta) abre e fecha, como no Plano de Contas e no Orçamento
+  (`ui::expander`); os valores e campos da linha têm o próprio clique. As raízes (Receita e Despesa; Ativo e Passivo)
+  abrem na primeira vez; cada tela lembra os seus grupos abertos
   (`evolution-open`, `net-worth-open` no `config.yaml`). Linhas de receita e ativo levam um fundo azulado; as de despesa e passivo,
   avermelhado.
 - **Valores:** traço (`—`) quando zero. Na Evolução, o valor e a participação na receita embaixo, sem cor. No Patrimônio, verde
@@ -98,7 +122,7 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 
 ## Orçamento
 
-- **Uma grade em árvore** (`budget.rs`), a de receitas e despesas da Evolução: conta e um campo por mês nas contas sem subcontas;
+- **Uma grade em árvore** (`views/budget.rs`), a de receitas e despesas da Evolução: conta e um campo por mês nas contas sem subcontas;
   nas contas-pai, a soma das filhas. Embaixo, fixa, a linha RESULTADO (receita menos despesa por mês); só a grade rola.
 - **Cabeçalho, à direita:** ANO (mudar lê o orçamento dele; o não salvo se perde, como na web), "Copiar realizado de <ano
   anterior>", "Limpar" e "Salvar". Copiar e Limpar só mexem nos campos; nada grava antes de "Salvar".
@@ -111,7 +135,7 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 
 ## Projetos
 
-- **Lista à esquerda, projeto à direita** (`projects.rs`). A lista traz os projetos fora de grupo e, abaixo, cada grupo com o seu
+- **Lista à esquerda, projeto à direita** (`views/projects.rs`). A lista traz os projetos fora de grupo e, abaixo, cada grupo com o seu
   nome, editar e excluir; cada projeto mostra o previsto dos itens, e o aberto fica marcado. O servidor escolhe o projeto
   mostrado (o primeiro, se o pedido não existe mais).
 - **Cabeçalho:** "Novo grupo" e "Novo projeto". No painel do projeto: "Novo item", editar e excluir.
@@ -127,13 +151,13 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
   `GET/POST /api/configuracao`).
 - **Toast, como na web:** a explicação, os dois tempos (aviso e destaque da linha editada) **lado a lado**, e Salvar; Enter em
   qualquer campo também salva. O intervalo aceito (`min`/`max` do servidor) vai no texto de ajuda e na dica do campo.
-- **Validação** segue o `docs/CRUD.md`: o erro do servidor aparece logo abaixo do seu campo (reaproveita `accounts::field`), o
+- **Validação** segue o `docs/CRUD.md`: o erro do servidor aparece logo abaixo do seu campo (reaproveita `views::accounts::field`), o
   geral no topo, e o digitado não se perde. Aceito, avisa e **lê de novo**: a tela mostra o valor como ficou gravado e os novos
   tempos passam a valer na hora.
 
 ## Importação
 
-- **Duas abas** (`importing.rs`, `rules.rs`), como na web: "Importar arquivo" e "Regras de categoria". A aba, o lote em revisão
+- **Duas abas** (`views/importing.rs`, `views/rules.rs`), como na web: "Importar arquivo" e "Regras de categoria". A aba, o lote em revisão
   e a conta escolhida ficam guardados enquanto o aplicativo está aberto (não vão para o `config.yaml`).
 - **Arquivo:** "Escolher arquivo…" abre o diálogo de arquivo do GTK (`Widget::choose_file`, filtro PDF/CSV); a senha do PDF é
   um campo mascarado, nunca guardada. "Ler arquivo" envia em `multipart/form-data` (`Api::upload`); a recusa aparece no cartão.
@@ -162,7 +186,7 @@ A regra é a de `CRUD.md`: o termo é "Excluir", a exclusão é sempre em janela
 
 ## Fechamento de posição
 
-- **O cadeado fica ao lado da marca**, na barra lateral (`closing.rs`), como o da web entre a marca e o menu. Aberto
+- **O cadeado fica ao lado da marca**, na barra lateral (`views/closing.rs`), como o da web entre a marca e o menu. Aberto
   (`solid::UNLOCK`), discreto; fechado (`solid::LOCK`), destacado (`dr-lock dr-on`) e com o mês (`2026/10`). A dica diz o
   estado ("Posição aberta. Fechar posição" / "Posição fechada até 2026/10. Mudar ou reabrir"). Lido do servidor ao abrir o app.
 - **Clicar abre a janela** (`GET /api/fechamento`, com o mês do período): título, a explicação do servidor (o impacto) e
@@ -195,7 +219,7 @@ variável `DRACMA_SERVER`, `api.server`, `web.port` do `application.yaml`, porta
 
 ## Vínculo da linha a um projeto
 
-- **O 🔗 da linha do lançamento** (`link.rs`) abre uma janela com o projeto ("Nenhum projeto" limpa o vínculo) e o item dele
+- **O 🔗 da linha do lançamento** (`views/link.rs`) abre uma janela com o projeto ("Nenhum projeto" limpa o vínculo) e o item dele
   ("Nenhum item", "Novo item", ou um existente). Trocar o projeto lê os itens do novo.
 - **Só na leitura e com a linha aberta:** na edição o vínculo seria gravado antes do resto; em mês fechado o ícone fica
   desabilitado e diz o porquê.
@@ -205,7 +229,7 @@ variável `DRACMA_SERVER`, `api.server`, `web.port` do `application.yaml`, porta
 ## Novo lançamento
 
 - **"Lançar" na barra lateral**, abaixo da marca, em toda tela (o botão do cabeçalho fixo da web, UI-10/UI-53). Abre a janela
-  `new_entry.rs` (`GET /lancamento/novo`), que grava em `POST /lancamento`.
+  `views/new_entry.rs` (`GET /lancamento/novo`), que grava em `POST /lancamento`.
 - **Janela larga, como a da web:** Data (dd/mm/aaaa, enviada como `aaaa-mm-dd`), Descrição (recebe o foco), as linhas, Observação
   e "Realizado (desmarque para só planejar)". Cada linha: Vencimento, Parcela, Saída, Valor, Entrada, Item, o vínculo (corrente)
   e a lixeira. As contas são listas com busca ao digitar.

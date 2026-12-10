@@ -5,14 +5,14 @@
 //! acrescenta uma linha; a lixeira a tira (o servidor lê os índices até `lines` e pula os que não vieram); o 🔗 vincula a linha a
 //! um projeto numa janela própria. Recusado, o formulário volta com o digitado e cada erro ao lado do campo (UI-70, UI-71).
 
-use crate::accounts::field;
-use crate::api::{ApiError, Level, Opt, WriteError, options_of, text_of};
+use crate::client::new_entry::*;
+use crate::client::{Level, Opt, WriteError};
 use crate::screen::Screen;
 use crate::shell::{Shell, action, scale};
 use crate::ui;
+use crate::views::accounts::field;
 use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::{Align, Widget};
-use br_commons::serializer::Node;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -40,13 +40,6 @@ const W_AMOUNT: i32 = 130;
 const W_MEMO: i32 = 190;
 /// Largura da janela (o lançamento é o formulário largo, CRUD.md).
 const W_FORM: i32 = 1040;
-
-/// O que o servidor oferece ao formulário: as contas, os projetos e quantas linhas cabem.
-struct Offer {
-    accounts: Vec<Opt>,
-    projects: Vec<Opt>,
-    max: u32,
-}
 
 /// O formulário como dados: valores por nome de campo, as linhas mostradas (índices) e o próximo índice livre.
 #[derive(Clone)]
@@ -122,30 +115,6 @@ fn line_of(name: &str) -> Option<u32> {
         .and_then(|rest| rest.parse().ok())
 }
 
-/// Os campos enviados: os valores (sem os locais), as datas como o servidor lê e a contagem de linhas.
-fn fields_of(draft: &Draft) -> Vec<(String, String)> {
-    let mut fields: Vec<(String, String)> = draft
-        .values
-        .iter()
-        .filter(|(name, _)| !name.starts_with(LOCAL))
-        .filter(|(name, _)| line_of(name).is_none_or(|i| draft.rows.contains(&i)))
-        .map(|(name, value)| {
-            let dated = name == "date"
-                || name
-                    .strip_prefix("due")
-                    .is_some_and(|i| i.parse::<u32>().is_ok());
-            (
-                name.clone(),
-                if dated { to_iso(value) } else { value.clone() },
-            )
-        })
-        .collect();
-    fields.retain(|(name, _)| name != "lines");
-    fields.push(("lines".to_owned(), draft.next.to_string()));
-    fields.sort();
-    fields
-}
-
 /// Um campo de texto com o valor.
 fn text_field(value: &str, placeholder: &str) -> Widget {
     // Largura natural pequena: a coluna decide a largura (as de conta ficam com a folga).
@@ -157,26 +126,6 @@ fn text_field(value: &str, placeholder: &str) -> Widget {
 /// Uma coluna de largura fixa da linha.
 fn fixed(column: Widget, width: i32) -> Widget {
     column.min_width(scale(width)).expand(false, false)
-}
-
-/// Lê o formulário (`GET /lancamento/novo`): as ofertas e os valores iniciais.
-fn read_offer(api: crate::api::Api) -> Result<(Offer, HashMap<String, String>), ApiError> {
-    let tree = api.get("/lancamento/novo")?;
-    let values = tree
-        .get("values")
-        .and_then(Node::as_map)
-        .map(|map| {
-            map.iter()
-                .filter_map(|(key, value)| Some((key.to_owned(), value.scalar_text()?)))
-                .collect()
-        })
-        .unwrap_or_default();
-    let offer = Offer {
-        accounts: options_of(Some(&tree), "accounts"),
-        projects: options_of(Some(&tree), "projects"),
-        max: text_of(Some(&tree), "max").parse().unwrap_or(1),
-    };
-    Ok((offer, values))
 }
 
 impl Shell {
@@ -651,6 +600,30 @@ fn remove_line(state: &Rc<RefCell<Option<FormW>>>, index: u32) {
     if let Some(line) = form.lines.iter().find(|line| line.index == index) {
         line.row.set_visible(false);
     }
+}
+
+/// Os campos enviados: os valores (sem os locais), as datas como o servidor lê e a contagem de linhas.
+fn fields_of(draft: &Draft) -> Vec<(String, String)> {
+    let mut fields: Vec<(String, String)> = draft
+        .values
+        .iter()
+        .filter(|(name, _)| !name.starts_with(LOCAL))
+        .filter(|(name, _)| line_of(name).is_none_or(|i| draft.rows.contains(&i)))
+        .map(|(name, value)| {
+            let dated = name == "date"
+                || name
+                    .strip_prefix("due")
+                    .is_some_and(|i| i.parse::<u32>().is_ok());
+            (
+                name.clone(),
+                if dated { to_iso(value) } else { value.clone() },
+            )
+        })
+        .collect();
+    fields.retain(|(name, _)| name != "lines");
+    fields.push(("lines".to_owned(), draft.next.to_string()));
+    fields.sort();
+    fields
 }
 
 #[cfg(test)]

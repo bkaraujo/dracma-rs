@@ -1,6 +1,12 @@
 //! Cliente da API JSON do servidor: leituras, escritas e a tradução dos erros (`ProblemDetail`, recusas 422, "não existe mais")
 //! para algo que a tela mostra. Só interpreta o JSON atual do servidor; não o altera.
 
+pub(crate) mod budget;
+pub(crate) mod importing;
+pub(crate) mod new_entry;
+pub(crate) mod projects;
+pub(crate) mod rules;
+
 use br_commons::lang::json;
 use br_commons::protocol::http::{HttpClient, MediaType};
 use br_commons::serializer::{Map, Node};
@@ -191,6 +197,11 @@ impl Settings {
 pub struct Api {
     base: String,
     client: HttpClient,
+}
+
+/// A lista em `key` (vazia se não houver).
+pub(crate) fn list<'a>(node: &'a Node, key: &str) -> &'a [Node] {
+    node.get(key).and_then(Node::as_list).unwrap_or_default()
 }
 
 pub(crate) fn text_of(node: Option<&Node>, key: &str) -> String {

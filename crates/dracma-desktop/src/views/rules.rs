@@ -5,14 +5,14 @@
 //! direita, os prefixos da escolhida, cada um com editar e excluir; excluir um, ou todos da categoria, pede confirmação em
 //! janela. A mesma lista abre em janela sobre a revisão (o ícone de regra da linha): a regra nova, criada ali, vale para a linha.
 
-use crate::accounts::{field, general_error};
-use crate::api::{ApiError, Level, Opt, WriteError, options_of, text_of};
-use crate::importing::prefix_of;
+use crate::client::rules::*;
+use crate::client::{ApiError, Level, Opt, WriteError};
 use crate::shell::{Shell, action, scale};
 use crate::ui;
 use crate::ui::SLOT;
+use crate::views::accounts::{field, general_error};
+use crate::views::importing::prefix_of;
 use br_commons::gui::gtk::{Align, Widget};
-use br_commons::serializer::Node;
 use br_commons::warn;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -23,37 +23,6 @@ const WINDOW_LIST_HEIGHT: i32 = 300;
 /// Largura da coluna das categorias e da janela de regras, em px.
 const W_LEFT: i32 = 380;
 const W_WINDOW: i32 = 760;
-
-/// Uma regra.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Rule {
-    /// Identificador.
-    pub id: String,
-    /// O início do nome.
-    pub prefix: String,
-    /// O id da categoria.
-    pub category: String,
-    /// O caminho da categoria.
-    pub path: String,
-    /// Quantas vezes foi usada.
-    pub uses: String,
-}
-
-/// As regras, por prefixo, e as categorias que uma regra pode dar.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct RulesPage {
-    /// As regras.
-    pub rules: Vec<Rule>,
-    /// As categorias (id e caminho).
-    pub categories: Vec<Opt>,
-}
-
-impl RulesPage {
-    /// Quantas regras a categoria `id` tem.
-    fn count(&self, id: &str) -> usize {
-        self.rules.iter().filter(|rule| rule.category == id).count()
-    }
-}
 
 /// O estado da aba: a categoria escolhida e a regra em alteração.
 #[derive(Debug, Default)]
@@ -71,38 +40,6 @@ enum Mode {
     Edit(Rule),
     /// A exclusão de uma regra.
     Delete(Rule),
-}
-
-/// Lê a resposta de `GET /api/importacao/regras`.
-#[must_use]
-pub fn rules_of(tree: &Node) -> RulesPage {
-    RulesPage {
-        rules: tree
-            .get("rules")
-            .and_then(Node::as_list)
-            .unwrap_or_default()
-            .iter()
-            .map(|rule| Rule {
-                id: text_of(Some(rule), "id"),
-                prefix: text_of(Some(rule), "prefix"),
-                category: text_of(Some(rule), "category"),
-                path: text_of(Some(rule), "path"),
-                uses: text_of(Some(rule), "uses"),
-            })
-            .collect(),
-        categories: options_of(Some(tree), "categories"),
-    }
-}
-
-/// As regras de uma categoria, por prefixo, sem distinguir caixa.
-fn rules_in<'a>(page: &'a RulesPage, category: &str) -> Vec<&'a Rule> {
-    let mut rules: Vec<&Rule> = page
-        .rules
-        .iter()
-        .filter(|rule| rule.category == category)
-        .collect();
-    rules.sort_by_key(|rule| rule.prefix.to_lowercase());
-    rules
 }
 
 impl Shell {
@@ -446,7 +383,7 @@ ui::on_shell(&self.me, move |shell| {
         })
         .class("dr-primary")
         .class("dr-danger");
-        card.append(crate::accounts::buttons(self, main));
+        card.append(crate::views::accounts::buttons(self, main));
         self.replace_dialog(card, None);
         self.cancel_on_escape();
     }
@@ -594,7 +531,7 @@ ui::on_shell(&self.me, move |shell| {
             general_error(form, errors);
             let fields = Widget::hbox(16);
             let entry = Widget::entry("").expand(true, false);
-            entry.set_entry_text(crate::accounts::value(values, "prefixo"));
+            entry.set_entry_text(crate::views::accounts::value(values, "prefixo"));
             fields.append(field("Nome começa com", entry, errors.get("prefixo")));
             // As categorias da revisão (as mesmas que uma linha pode ter); sem elas, as da página de regras.
             let options = {
@@ -606,7 +543,7 @@ ui::on_shell(&self.me, move |shell| {
                 }
             };
             let category =
-                ui::choose_dropdown(&options, crate::accounts::value(values, "categoria"));
+                ui::choose_dropdown(&options, crate::views::accounts::value(values, "categoria"));
             fields.append(field("Categoria", category, errors.get("categoria")));
             form.append(fields);
             let row = Widget::hbox(8).halign(Align::End);
@@ -779,8 +716,8 @@ ui::on_shell(&self.me, move |shell| {
                             shell.close_dialog();
                             shell.take_rule(
                                 index,
-                                crate::accounts::value(&values, "prefixo"),
-                                crate::accounts::value(&values, "categoria"),
+                                crate::views::accounts::value(&values, "prefixo"),
+                                crate::views::accounts::value(&values, "categoria"),
                             );
                         } else {
                             shell.refresh_rule_window(index);
@@ -800,35 +737,5 @@ ui::on_shell(&self.me, move |shell| {
                 }
             },
         );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use br_commons::lang::json;
-
-    #[test]
-    fn reads_the_rules_and_groups_them_by_category() {
-        let tree = json::tree(
-            r#"{"rules":[{"id":"r2","prefix":"uber","category":"c1","path":"Despesa › Transporte","uses":2},
-                          {"id":"r1","prefix":"99POP","category":"c1","path":"Despesa › Transporte","uses":0},
-                          {"id":"r3","prefix":"PADARIA","category":"c2","path":"Despesa › Padaria","uses":5}],
-                "categories":[{"value":"c1","label":"Despesa › Transporte"},{"value":"c2","label":"Despesa › Padaria"},
-                              {"value":"c3","label":"Despesa › Outros"}]}"#,
-        )
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-        let page = rules_of(&tree);
-        assert_eq!(page.rules.len(), 3);
-        assert_eq!(page.rules[2].uses, "5");
-        assert_eq!(page.count("c1"), 2);
-        assert_eq!(page.count("c3"), 0);
-        let prefixes: Vec<&str> = rules_in(&page, "c1")
-            .iter()
-            .map(|rule| rule.prefix.as_str())
-            .collect();
-        assert_eq!(prefixes, ["99POP", "uber"]);
     }
 }

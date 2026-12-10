@@ -3,7 +3,7 @@
 //! Cada valor com endereço abre uma janela, só de leitura, com o que o compõe: as transações (evolução) ou os movimentos
 //! (patrimônio). Os filtros (ano, mês inicial e quantos meses) valem por tela e recarregam o relatório.
 
-use crate::api::{Account, Cell, Drill, Freeze, Level, Report, ReportRow};
+use crate::client::{Account, Cell, Drill, Freeze, Level, Report, ReportRow};
 use crate::prefs;
 use crate::screen::Screen;
 use crate::shell::{Shell, action, scale};
@@ -618,8 +618,11 @@ impl Shell {
                     facts.append(fact);
                 }
                 card.append(facts);
-                let table =
-                    crate::statement::lines_table(&self.me, lines, "Nenhum movimento no período.");
+                let table = crate::views::statement::lines_table(
+                    &self.me,
+                    lines,
+                    "Nenhum movimento no período.",
+                );
                 // Cabeçalho, saldos e botão ocupam ~230 px; cada linha, ~66.
                 let wanted = scale(i32::try_from(80 + lines.len() * 66).unwrap_or(i32::MAX));
                 card.append(

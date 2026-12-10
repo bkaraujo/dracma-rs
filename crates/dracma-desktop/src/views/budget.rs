@@ -6,7 +6,8 @@
 //! realizado do mesmo mês do ano anterior; "Limpar" esvazia; "Salvar" grava a grade inteira (`POST /api/orcamento`). Recusado,
 //! os campos recusados ficam marcados, com o motivo na dica, e o motivo geral aparece acima da grade; nada do digitado se perde.
 
-use crate::api::{Account, Api, ApiError, Freeze, Level, WriteError, text_of};
+use crate::client::budget::*;
+use crate::client::{Account, Api, Freeze, Level, WriteError};
 use crate::prefs;
 use crate::screen::Screen;
 use crate::shell::{Shell, action, scale};
@@ -17,7 +18,6 @@ use br_commons::gui::gtk::{Align, Widget};
 use br_commons::locale::Locale;
 use br_commons::locale::formats::Formats;
 use br_commons::money::{self, MonetaryAmount, Separators};
-use br_commons::serializer::Node;
 use br_commons::warn;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -26,82 +26,6 @@ use std::collections::{HashMap, HashSet};
 const OPEN_KEY: &str = "budget-open";
 /// Meses do ano: as colunas da grade.
 const MONTHS: usize = 12;
-
-/// Um campo da grade, como a API o manda: o nome (`<conta>.<mês>`), o valor planejado e o realizado no ano anterior.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BudgetCell {
-    pub name: String,
-    pub value: String,
-    /// O realizado no mesmo mês do ano anterior, em centavos.
-    pub reference: i128,
-}
-
-/// Uma linha da grade (`GridRow`): os campos só nas folhas.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BudgetRow {
-    pub id: String,
-    pub parent: String,
-    pub depth: usize,
-    pub label: String,
-    pub branch: bool,
-    pub cells: Vec<BudgetCell>,
-}
-
-/// O orçamento de um ano (`BudgetPage`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BudgetPage {
-    pub year: i32,
-    pub years: Vec<i32>,
-    /// O ano de referência (o anterior).
-    pub previous: String,
-    pub months: Vec<String>,
-    pub rows: Vec<BudgetRow>,
-}
-
-/// A lista `key` de `node` (vazia se faltar).
-fn list<'a>(node: &'a Node, key: &str) -> &'a [Node] {
-    node.get(key).and_then(Node::as_list).unwrap_or_default()
-}
-
-/// Lê `GET /api/orcamento?ano=`.
-fn page_of(tree: &Node) -> Result<BudgetPage, ApiError> {
-    let grid = tree
-        .get("grid")
-        .ok_or_else(|| ApiError::Malformed("sem grid".to_owned()))?;
-    let rows = list(grid, "rows")
-        .iter()
-        .map(|row| BudgetRow {
-            id: text_of(Some(row), "id"),
-            parent: text_of(Some(row), "parent"),
-            depth: text_of(Some(row), "depth").parse().unwrap_or(0),
-            label: text_of(Some(row), "label"),
-            branch: text_of(Some(row), "branch") == "true",
-            cells: list(row, "cells")
-                .iter()
-                .map(|cell| BudgetCell {
-                    name: text_of(Some(cell), "name"),
-                    value: text_of(Some(cell), "value"),
-                    reference: MonetaryAmount::of(&text_of(Some(cell), "reference"))
-                        .map_or(0, MonetaryAmount::minor),
-                })
-                .collect(),
-        })
-        .collect();
-    Ok(BudgetPage {
-        year: text_of(Some(tree), "year").parse().unwrap_or(0),
-        years: list(tree, "years")
-            .iter()
-            .filter_map(Node::scalar_text)
-            .filter_map(|year| year.parse().ok())
-            .collect(),
-        previous: text_of(Some(tree), "previous"),
-        months: list(grid, "months")
-            .iter()
-            .filter_map(Node::scalar_text)
-            .collect(),
-        rows,
-    })
-}
 
 fn formats() -> Formats {
     Formats::new(Locale::PtBr)

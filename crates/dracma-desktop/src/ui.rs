@@ -3,7 +3,7 @@
 //!
 //! Constante ou componente que mais de uma tela usa entra aqui, não repetido num módulo de tela (ver `docs/UI-DESKTOP.md`).
 
-use crate::api::Opt;
+use crate::client::Opt;
 use crate::shell::Shell;
 use br_commons::font_awesome::solid;
 use br_commons::gui::gtk::Widget;

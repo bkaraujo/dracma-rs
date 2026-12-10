@@ -3,11 +3,11 @@
 //!
 //! Trocar o projeto lê os itens dele (`GET /lancamento/itens?project=`) e refaz a janela, mantendo o que já foi escolhido.
 
-use crate::accounts::{buttons, field, general_error};
-use crate::api::{Leg, Level, Opt, WriteError};
-use crate::entry::Mode;
+use crate::client::{Leg, Level, Opt, WriteError};
 use crate::shell::{Shell, scale};
 use crate::ui;
+use crate::views::accounts::{buttons, field, general_error};
+use crate::views::entry::Mode;
 use br_commons::gui::gtk::Widget;
 use std::collections::HashMap;
 use std::rc::Rc;
