@@ -169,9 +169,20 @@ fn wide_cell(content: Widget, width: i32) -> Widget {
 impl Shell {
     /// Abre os detalhes do lançamento `id` no corpo da tela, em modo leitura.
     pub(crate) fn open_entry(&self, id: &str) {
-        // Vindo de uma janela (os movimentos de um relatório): ela fecha e o lançamento ocupa a tela.
+        // Vindo de uma janela (o detalhamento de um relatório): ela fecha, o lançamento ocupa a tela e "Voltar" a reabre.
+        let back = self.reports.borrow_mut().drill.take();
         self.close_dialog();
+        self.reports.borrow_mut().return_drill = back;
         self.show_entry(id, Mode::View, None);
+    }
+
+    /// Sai da tela do lançamento: recarrega a tela de origem e, se ele veio de uma janela de detalhamento, a reabre.
+    fn leave_entry(&self) {
+        let back = self.reports.borrow_mut().return_drill.take();
+        self.reload();
+        if let Some(href) = back {
+            self.open_drill(&href);
+        }
     }
 
     /// Lê o lançamento e o desenha em `mode`; `prefill`: a linha cujo estorno começa com o valor dela.
@@ -255,10 +266,15 @@ impl Shell {
         let reversing = mode == Mode::Reverse;
         // Cabeçalho: "← Extrato" à esquerda, o nome centralizado, as ações à direita (lados de mesma largura).
         self.lead.clear();
+        let tip = if self.reports.borrow().return_drill.is_some() {
+            "Voltar ao detalhamento (Esc)"
+        } else {
+            "Voltar ao extrato (Esc)"
+        };
         self.lead.append(
-            action(&self.me, "← Voltar", |shell| shell.reload())
+            action(&self.me, "← Voltar", |shell| shell.leave_entry())
                 .class("dr-secondary")
-                .tooltip("Voltar ao extrato (Esc)"),
+                .tooltip(tip),
         );
         let top_error = Widget::label("").class("dr-error").wrap().left();
         top_error.set_visible(false);
@@ -608,7 +624,7 @@ impl Shell {
             (state.mode, entry.id.clone())
         };
         if mode == Mode::View {
-            self.reload();
+            self.leave_entry();
         } else {
             self.show_entry(&id, Mode::View, None);
         }
