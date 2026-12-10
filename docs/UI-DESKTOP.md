@@ -228,7 +228,7 @@ Um só executável, `dracma` (`cargo run -p dracma`), com `dracma.mode`:
   estiver livre, senão a primeira livre), e abre a janela apontada para ela, sem gravar esse endereço em `api.server`. A barra
   lateral mostra a porta em uso.
 
-`--mode client|server|standalone` e a variável `DRACMA_MODE` mandam mais que o arquivo (ordem: argumento, variável, arquivo, `client`).
+Só o arquivo decide o modo (sem a chave, `client`): não há argumento nem variável de ambiente para trocá-lo.
 `dracma` é o único binário; `dracma-server` e `dracma-desktop` são bibliotecas.
 
 ## Lista de conferência

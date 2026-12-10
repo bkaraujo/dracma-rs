@@ -41,6 +41,79 @@ pub fn file_text() -> String {
     })
 }
 
+/// O texto do arquivo em uso, com os segredos mascarados, para mostrar na interface.
+///
+/// # Errors
+/// Arquivo não definido ou que não se consegue ler.
+pub fn file_content() -> Result<String, String> {
+    let file = file().ok_or_else(|| "nenhum arquivo de configuração".to_owned())?;
+    fs::read_to_string(file)
+        .map(|text| mask_secrets(&text))
+        .map_err(|error| error.to_string())
+}
+
+/// O que aparece no lugar de um segredo.
+const MASK: &str = "••••••";
+/// Trechos de chave que indicam segredo.
+const SECRETS: [&str; 4] = ["password", "senha", "secret", "token"];
+
+/// Troca por [`MASK`] tudo que vem depois de uma chave de segredo (inclusive em comentário, em `{...}`, na query de uma
+/// URL ou num bloco `|`) e a senha de `://usuário:senha@`. Na dúvida, esconde a mais.
+fn mask_secrets(text: &str) -> String {
+    // Recuo da chave cujo valor continua nas linhas de baixo.
+    let mut block: Option<usize> = None;
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let indent = line.len() - line.trim_start().len();
+        if let Some(key) = block {
+            if line.trim().is_empty() {
+                lines.push(String::new());
+                continue;
+            }
+            if indent > key {
+                lines.push(format!("{}{MASK}", " ".repeat(indent)));
+                continue;
+            }
+            block = None;
+        }
+        let lower = line.to_ascii_lowercase();
+        let value_start = SECRETS
+            .iter()
+            .filter_map(|word| lower.find(word))
+            .min()
+            .and_then(|at| line[at..].find([':', '=']).map(|offset| at + offset + 1));
+        let Some(start) = value_start else {
+            lines.push(mask_user_info(line));
+            continue;
+        };
+        let value = line[start..].trim();
+        if value.is_empty() || value.starts_with(['|', '>']) {
+            block = Some(indent);
+            lines.push(line.to_owned());
+        } else {
+            lines.push(format!("{} {MASK}", mask_user_info(&line[..start])));
+        }
+    }
+    lines.join("\n")
+}
+
+/// A senha de `esquema://usuário:senha@servidor`.
+fn mask_user_info(line: &str) -> String {
+    let Some(authority) = line.find("://").map(|at| at + 3) else {
+        return line.to_owned();
+    };
+    let end = line[authority..]
+        .find(['/', '?', ' '])
+        .map_or(line.len(), |offset| authority + offset);
+    let Some(at) = line[authority..end].rfind('@').map(|o| authority + o) else {
+        return line.to_owned();
+    };
+    match line[authority..at].find(':') {
+        Some(colon) => format!("{}{MASK}{}", &line[..=authority + colon], &line[at..]),
+        None => line.to_owned(),
+    }
+}
+
 /// A árvore do arquivo; mapa vazio se faltar ou não ler.
 fn load(file: &Path) -> Map {
     // Sem `yaml::from_path`: ele guarda o arquivo em cache e a leitura logo após uma gravação veria o texto velho.
@@ -321,6 +394,17 @@ fn migrate_from(old: &Path, new: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn secrets_are_hidden_and_the_rest_stays() {
+        let text = "database:\n  user: dracma\n  password: abc123\n  # PASSWORD=velha\n  url: jdbc:x://h/b?password=zz\n  \
+                    other: postgres://u:p4ss@host:5432/db\n  token: |\n    linha-secreta\n  pool: 3";
+        assert_eq!(
+            mask_secrets(text),
+            "database:\n  user: dracma\n  password: ••••••\n  # PASSWORD= ••••••\n  url: jdbc:x://h/b?password= ••••••\n  \
+             other: postgres://u:••••••@host:5432/db\n  token: |\n    ••••••\n  pool: 3"
+        );
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir = env::temp_dir().join(format!("dracma-prefs-{name}-{}", std::process::id()));

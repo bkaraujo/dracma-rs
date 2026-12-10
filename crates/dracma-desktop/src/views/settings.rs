@@ -1,4 +1,4 @@
-//! A tela Configuração: os tempos da interface (aviso e destaque da linha editada), em segundos, como na web.
+//! A tela Configuração: onde o app lê (Info), o arquivo carregado (Settings) e os tempos da interface (Toast).
 
 use crate::client::{Level, Settings, WriteError};
 use crate::shell::{FontArea, Shell, action, scale};
@@ -14,17 +14,20 @@ use std::rc::Rc;
 pub enum SettingsTab {
     /// Endereço do servidor.
     Info,
+    /// O arquivo de configuração carregado e o conteúdo dele.
+    File,
     /// Tempos do aviso e do destaque.
     Toast,
 }
 
 impl SettingsTab {
     /// Na ordem em que aparecem.
-    const ALL: [Self; 2] = [Self::Info, Self::Toast];
+    const ALL: [Self; 3] = [Self::Info, Self::File, Self::Toast];
 
     fn label(self) -> &'static str {
         match self {
             Self::Info => "Info",
+            Self::File => "Settings",
             Self::Toast => "Toast",
         }
     }
@@ -51,12 +54,13 @@ impl Shell {
         );
     }
 
-    /// A página: abas no alto; Info não depende do servidor, Toast carrega a configuração.
+    /// A página: abas no alto; Info e Settings não dependem do servidor, Toast carrega a configuração.
     pub(crate) fn settings_page(&self) {
         self.draw_tabs();
-        if self.settings_tab.get() == SettingsTab::Info {
-            self.info_tab();
-            return;
+        match self.settings_tab.get() {
+            SettingsTab::Info => return self.info_tab(),
+            SettingsTab::File => return self.file_tab(),
+            SettingsTab::Toast => {}
         }
         self.body
             .append(Widget::label("Carregando…").class("dr-muted"));
@@ -101,6 +105,21 @@ impl Shell {
             bar.append(button);
         }
         self.body.append(bar);
+    }
+
+    /// Aba Settings: o arquivo carregado e o texto dele, com os segredos mascarados.
+    fn file_tab(&self) {
+        let card = Widget::vbox(10).class("dr-settings");
+        card.append(
+            Widget::label(&crate::prefs::file_text())
+                .class("dr-field-label")
+                .selectable()
+                .left(),
+        );
+        let content = crate::prefs::file_content()
+            .unwrap_or_else(|error| format!("Não foi possível ler o arquivo: {error}"));
+        card.append(Widget::label(&content).class("dr-file").selectable().left());
+        self.body.append(card);
     }
 
     /// Aba Info: onde o aplicativo lê e grava.

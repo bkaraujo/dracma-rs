@@ -4,9 +4,8 @@
 //! - `client`: só a janela, consumindo `dracma.client.api.server`.
 //! - `standalone`: a API em `localhost` (porta de 30000 em diante) e a janela apontada para ela.
 //!
-//! Linha de comando: `dracma [--config <arquivo>] [--mode client|server|standalone]`. O arquivo vem de `--config`,
-//! senão de `DRACMA_CONFIG`, senão de `./application.yaml`; o modo, de `--mode`, senão de `DRACMA_MODE`, senão de
-//! `dracma.mode`, senão `client`.
+//! Linha de comando: `dracma [--config <arquivo>]`. O arquivo vem de `--config`, senão de `DRACMA_CONFIG`, senão de
+//! `./application.yaml`. O modo vem só de `dracma.mode` desse arquivo (sem a chave, `client`).
 
 mod args;
 mod mode;
@@ -28,12 +27,8 @@ fn main() -> ExitCode {
 }
 
 fn start(args: Vec<String>) -> Result<u8, String> {
-    let file = args::config_path(args.clone().into_iter());
-    let mode = Mode::resolve(
-        mode::argument(args.into_iter()).as_deref(),
-        std::env::var(mode::VARIABLE).ok().as_deref(),
-        &file,
-    )?;
+    let file = args::config_path(args.into_iter());
+    let mode = Mode::resolve(&file)?;
     match mode {
         Mode::Server => {
             dracma_server::init();
